@@ -23,6 +23,7 @@ type Workspace = {
   companyName: string;
   logoUrl: string | null;
   currency: string;
+  defaultLanguage: 'en' | 'ne';
   branchId: string;
   branchName: string;
   role: string;
@@ -98,7 +99,7 @@ function canAccessMenuItem(name: string, role: string, permissions: string[]) {
 }
 
 export default function App() {
-  const { t } = useLanguage();
+  const { t, setLanguage } = useLanguage();
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -186,7 +187,7 @@ useEffect(() => {
 
       const { data: company, error: companyError } = await supabase
         .from('companies')
-        .select('id, company_name, currency, logo_url')
+        .select('id, company_name, currency, logo_url, default_language')
         .eq('id', membership.company_id)
         .single();
 
@@ -232,11 +233,14 @@ useEffect(() => {
 
       if (permissionError) throw permissionError;
 
+      const shopLanguage = company.default_language === 'ne' ? 'ne' : 'en';
+      setLanguage(shopLanguage);
       setWorkspace({
         companyId: company.id,
         companyName: company.company_name,
         logoUrl: company.logo_url ?? null,
         currency: company.currency,
+        defaultLanguage: shopLanguage,
         branchId: branch.id,
         branchName: branch.branch_name,
         role: membership.role,
@@ -702,7 +706,7 @@ useEffect(() => {
           ) : page === 'Shop Profile' ? (
             <ShopProfileSettings
               companyId={workspace.companyId}
-              onSaved={(updated) => setWorkspace(current => current ? { ...current, companyName: updated.company_name, logoUrl: updated.logo_url || null, currency: updated.currency } : current)}
+              onSaved={(updated) => { setWorkspace(current => current ? { ...current, companyName: updated.company_name, logoUrl: updated.logo_url || null, currency: updated.currency, defaultLanguage: updated.default_language === 'ne' ? 'ne' : 'en' } : current); setLanguage(updated.default_language === 'ne' ? 'ne' : 'en'); }}
             />
           ) : page === 'Settings' ? (
             <ThemeSettings
@@ -819,10 +823,7 @@ function Dashboard({
           <h1>{t('welcomeBack')}</h1>
 
           <p>
-            {t('workspaceOverview').replace(
-              'workspace',
-              workspace.companyName
-            )}
+            {workspace.companyName} overview. Keep your business moving forward.
           </p>
 
           <button
@@ -836,7 +837,9 @@ function Dashboard({
         <div className="drg-welcome-art" aria-hidden="true">
           <div className="drg-art-orbit orbit-one" />
           <div className="drg-art-orbit orbit-two" />
-          <div className="drg-art-center">DR</div>
+          <div className="drg-art-center">
+            {workspace.logoUrl ? <img src={workspace.logoUrl} alt={`${workspace.companyName} logo`} /> : <span>{workspace.companyName.slice(0, 2).toUpperCase()}</span>}
+          </div>
           <span className="drg-art-star star-one">✦</span>
           <span className="drg-art-star star-two">✧</span>
           <span className="drg-art-star star-three">✦</span>
