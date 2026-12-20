@@ -367,8 +367,8 @@ useEffect(() => {
   if (loadingWorkspace && !workspace) {
     return (
       <div className="drg-loading-screen">
-        <div className="drg-loading-logo">DR</div>
-        <h2>D.R GLOBAL</h2>
+        <img className="drg-loading-logo-image" src="/dr-global-logo.svg" alt="D.R Global Software Tech" />
+        <h2>D.R GLOBAL SOFTWARE TECH</h2>
         <p>{t('preparingWorkspace')}</p>
         <div className="drg-loader-line">
           <span />
@@ -393,13 +393,13 @@ useEffect(() => {
     return (
       <div className="drg-login-page">
         <form onSubmit={handleLogin} className="drg-login-card">
-          <div className="drg-login-logo">DR</div>
+          <img className="drg-login-logo-image" src="/dr-global-logo.svg" alt="D.R Global Software Tech logo" />
 
           <div className="drg-eyebrow">
             {t('businessManagementSuite')}
           </div>
 
-          <h1>D.R GLOBAL</h1>
+          <h1>D.R Global Software Tech</h1>
 
           <p className="drg-login-subtitle">
             {t('loginSubtitle')}
@@ -440,7 +440,7 @@ useEffect(() => {
           </button>
 
           <p className="drg-login-footer">
-            {t('secureManagement')} · D.R Global
+            {t('secureManagement')} · D.R Global Software Tech
           </p>
         </form>
       </div>
