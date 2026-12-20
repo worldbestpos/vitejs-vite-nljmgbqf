@@ -17,7 +17,7 @@ const blank: ShopProfile = {
   contact_email: '', phone: '', address: '', website: '',
 };
 
-export default function ShopProfileSettings({ companyId, onSaved }: { companyId: string; onSaved?: (profile: Pick<ShopProfile, 'company_name' | 'logo_url' | 'currency'>) => void }) {
+export default function ShopProfileSettings({ companyId, onSaved }: { companyId: string; onSaved?: (profile: Pick<ShopProfile, 'company_name' | 'logo_url' | 'currency' | 'default_language'>) => void }) {
   const [profile, setProfile] = useState<ShopProfile>(blank);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -73,7 +73,7 @@ export default function ShopProfileSettings({ companyId, onSaved }: { companyId:
         updated_at: new Date().toISOString(),
       }).eq('id', companyId);
       if (updateError) throw updateError;
-      onSaved?.({ company_name: profile.company_name.trim(), logo_url: profile.logo_url, currency: profile.currency });
+      onSaved?.({ company_name: profile.company_name.trim(), logo_url: profile.logo_url, currency: profile.currency, default_language: profile.default_language });
       setMessage('Shop profile saved successfully.');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not save shop profile.');
