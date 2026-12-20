@@ -1512,3 +1512,20 @@
 .drg-login-button:hover { transform: translateY(-2px); box-shadow: 0 13px 28px rgba(75,91,225,.36); }
 .drg-loading-logo-image { width: 78px; height: 78px; object-fit: contain; filter: drop-shadow(0 8px 20px rgba(60,190,255,.25)); }
 @media (max-width: 520px) { .drg-login-card { padding: 28px 22px; } .drg-login-card h1 { font-size: 23px; } }
+
+/* Luxury motion system and per-shop animated identity */
+.drg-app { animation: drg-interface-enter .55s cubic-bezier(.2,.75,.25,1) both; }
+.drg-stat-card, .drg-panel, .drg-quick-action { transition: transform .22s ease, box-shadow .22s ease, border-color .22s ease; }
+.drg-stat-card:hover, .drg-panel:hover { transform: translateY(-2px); box-shadow: 0 18px 42px rgba(39,34,86,.12); }
+.drg-quick-action:hover { transform: translateY(-3px) scale(1.012); }
+.drg-welcome-banner { background: radial-gradient(circle at 80% 20%, rgba(255,255,255,.2), transparent 27%), linear-gradient(112deg,#151e46 0%,#46378d 52%,#8e54bb 100%); }
+.drg-art-center { overflow: hidden; animation: drg-logo-breathe 3.4s ease-in-out infinite; }
+.drg-art-center img { width: 100%; height: 100%; object-fit: contain; padding: 7px; box-sizing: border-box; border-radius: inherit; }
+.drg-art-center span { font-size: 23px; font-weight: 900; letter-spacing: -1px; }
+.drg-art-orbit { animation: drg-orbit-turn 18s linear infinite; }
+.orbit-two { animation-direction: reverse; animation-duration: 23s; }
+.drg-brand-logo img, .drg-mobile-brand img { width: 100%; height: 100%; object-fit: contain; border-radius: inherit; }
+@keyframes drg-interface-enter { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes drg-logo-breathe { 0%,100% { transform: translate(-50%,-50%) scale(1); box-shadow: 0 12px 35px rgba(0,0,0,.14), 0 0 0 0 rgba(255,255,255,.15); } 50% { transform: translate(-50%,-50%) scale(1.055); box-shadow: 0 14px 40px rgba(0,0,0,.2), 0 0 0 10px rgba(255,255,255,.06); } }
+@keyframes drg-orbit-turn { from { rotate: 0deg; } to { rotate: 360deg; } }
+@media (prefers-reduced-motion: reduce) { .drg-app, .drg-stat-card, .drg-panel, .drg-quick-action, .drg-art-center, .drg-art-orbit, .drg-art-star { animation: none !important; transition: none !important; } }
