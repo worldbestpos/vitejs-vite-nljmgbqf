@@ -1491,3 +1491,24 @@
      }
    }
    
+/* D.R Global Software Tech identity */
+.drg-login-page {
+  position: relative;
+  overflow: hidden;
+  background: radial-gradient(ellipse at 18% 20%, rgba(38, 198, 255, .24), transparent 34%), radial-gradient(ellipse at 82% 82%, rgba(239, 72, 193, .22), transparent 35%), linear-gradient(135deg, #09142f 0%, #17194a 52%, #28134d 100%);
+}
+.drg-login-page::before, .drg-login-page::after {
+  content: ""; position: absolute; width: 330px; height: 330px; border: 1px solid rgba(93, 218, 255, .18); border-radius: 50%; pointer-events: none;
+}
+.drg-login-page::before { top: -170px; left: -100px; box-shadow: 0 0 0 28px rgba(93,218,255,.035), 0 0 0 58px rgba(93,218,255,.025); }
+.drg-login-page::after { right: -150px; bottom: -190px; border-color: rgba(255,91,189,.2); box-shadow: 0 0 0 28px rgba(255,91,189,.035), 0 0 0 58px rgba(255,91,189,.025); }
+.drg-login-card { position: relative; z-index: 1; border: 1px solid rgba(255,255,255,.65); border-radius: 26px; box-shadow: 0 28px 90px rgba(0,0,0,.35), 0 0 38px rgba(59,197,255,.13); }
+.drg-login-card h1 { font-size: clamp(23px, 4vw, 29px); letter-spacing: -.8px; background: linear-gradient(90deg,#172c66,#137fc7,#c12c9a); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.drg-login-logo-image { display: block; width: 76px; height: 76px; object-fit: contain; margin: 0 auto 16px; filter: drop-shadow(0 8px 18px rgba(87,91,230,.3)); }
+.drg-login-card { text-align: center; }
+.drg-login-card .drg-label { display: block; text-align: left; }
+.drg-login-card .drg-input { text-align: left; }
+.drg-login-button { background: linear-gradient(100deg,#078edb,#6156e8 58%,#df3ba8); box-shadow: 0 9px 22px rgba(75,91,225,.25); transition: transform .2s ease, box-shadow .2s ease; }
+.drg-login-button:hover { transform: translateY(-2px); box-shadow: 0 13px 28px rgba(75,91,225,.36); }
+.drg-loading-logo-image { width: 78px; height: 78px; object-fit: contain; filter: drop-shadow(0 8px 20px rgba(60,190,255,.25)); }
+@media (max-width: 520px) { .drg-login-card { padding: 28px 22px; } .drg-login-card h1 { font-size: 23px; } }
