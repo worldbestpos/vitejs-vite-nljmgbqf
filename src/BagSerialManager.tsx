@@ -17,8 +17,8 @@ const code39: Record<string,string> = {
 function Barcode({ value }: { value: string }) {
  const chars = ('*'+value.toUpperCase()+'*').split('');
  const units = chars.flatMap((ch,i) => [...(code39[ch] || code39['-'])].map((w,j)=>({wide:w==='w',bar:j%2===0})).concat(i<chars.length-1?[{wide:false,bar:false}]:[]));
- const total = units.reduce((sum,u)=>sum+(u.wide?3:1),0);
- let x=0;
+ const total = units.reduce((sum,u)=>sum+(u.wide?3:1),0)+20;
+ let x=10;
  return <svg viewBox={'0 0 '+total+' 42'} role="img" aria-label={'Barcode '+value} style={{width:'100%',maxWidth:270,height:42,background:'#fff',display:'block'}}>
   {units.map((u,i)=>{const width=u.wide?3:1;const el=u.bar?<rect key={i} x={x} y="1" width={width} height="31" fill="#111"/>:null;x+=width;return el;})}
  </svg>;
@@ -69,7 +69,7 @@ export default function BagSerialManager({companyId,branchId}:Props) {
   const failed=[p,b,w,u,s].find(x=>x.error);
   if(failed?.error)setError(failed.error.message);
   setProducts(p.data||[]);setBranches(b.data||[]);setWarehouses(w.data||[]);setUnits((u.data||[]) as BagUnit[]);setSales(s.data||[]);
-  setLocationId(current=>current||w.data?.[0]?.id||branchId);
+  if(w.data?.length){setLocationId(current=>current||w.data[0].id);}else{setLocationType('branch');setLocationId(branchId);}
   setDestinationId(current=>current||b.data?.find((x:Branch)=>x.id!==branchId)?.id||b.data?.[0]?.id||'');
   setProductId(current=>current||p.data?.[0]?.id||'');
   setSaleId(current=>current||s.data?.[0]?.id||'');
