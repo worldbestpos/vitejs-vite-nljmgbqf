@@ -90,3 +90,5 @@ begin
 end $$;
 revoke all on function public.ladybug_create_salary_due_notice() from public,anon;
 grant execute on function public.ladybug_create_salary_due_notice() to authenticated;
+
+alter publication supabase_realtime add table public.staff_notifications;
