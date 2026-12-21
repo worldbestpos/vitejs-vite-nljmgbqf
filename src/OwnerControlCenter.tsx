@@ -15,7 +15,7 @@ const BACKUP_TABLES=[
  'sales','sale_items','purchases','purchase_items','payments','credit_entries','credit_transactions',
  'wholesale_quotes','wholesale_quote_items','wholesale_sales_orders','wholesale_sales_order_items',
  'expenses','expense_categories','audit_logs',
- 'company_members','branch_memberships','user_permissions','staff_compensation_settings','staff_ledger_entries','staff_notifications','staff_expense_claims',
+ 'company_members','branch_memberships','user_permissions','staff_attendance','staff_compensation_settings','staff_ledger_entries','staff_notifications','staff_expense_claims',
  'owner_finance_accounts','owner_finance_entries','owner_payment_reminders','owner_notifications'
 ] as const;
 const CONFLICTS:Record<string,string>={company_members:'company_id,user_id',branch_memberships:'branch_id,user_id',branch_inventory:'branch_id,product_id',warehouse_inventory:'warehouse_id,product_id',staff_compensation_settings:'company_id,user_id',company_settings:'company_id'};
@@ -104,13 +104,14 @@ export default function OwnerControlCenter({companyId,currency,ownerId}:{company
   try{
    const start=today()+'T00:00:00+05:45';
    const end=new Date(new Date(start).getTime()+86400000).toISOString();
-   const [{data:sales},{data:expenses},{data:movements},{data:receipts},{data:claims},{data:staffLedger},{data:purchases},{data:personalFinance}]=await Promise.all([
+   const [{data:sales},{data:expenses},{data:movements},{data:receipts},{data:claims},{data:staffLedger},{data:attendance},{data:purchases},{data:personalFinance}]=await Promise.all([
     supabase.from('sales').select('*').eq('company_id',companyId).gte('sale_date',start).lt('sale_date',end),
     supabase.from('expenses').select('*').eq('company_id',companyId).gte('expense_date',start).lt('expense_date',end),
     supabase.from('stock_movements').select('*').eq('company_id',companyId).gte('created_at',start).lt('created_at',end),
     supabase.from('warehouse_receipts').select('*').eq('company_id',companyId).gte('received_at',start).lt('received_at',end),
     supabase.from('staff_expense_claims').select('*').eq('company_id',companyId).eq('expense_date',today()),
     supabase.from('staff_ledger_entries').select('*').eq('company_id',companyId).eq('entry_date',today()),
+    supabase.from('staff_attendance').select('*').eq('company_id',companyId).eq('work_date',today()),
     supabase.from('purchases').select('*').eq('company_id',companyId).gte('purchase_date',start).lt('purchase_date',end),
     supabase.from('owner_finance_entries').select('*').eq('company_id',companyId).eq('owner_id',ownerId).eq('transaction_date',today())
    ]);
@@ -119,7 +120,7 @@ export default function OwnerControlCenter({companyId,currency,ownerId}:{company
     saleIds.length?supabase.from('sale_items').select('*').in('sale_id',saleIds):Promise.resolve({data:[] as any[]}),
     purchaseIds.length?supabase.from('purchase_items').select('*').in('purchase_id',purchaseIds):Promise.resolve({data:[] as any[]})
    ]);
-   const data={business:'LADYBUG Bags Store',date:today(),branches,summary,daily_sales:sales||[],daily_sale_items:saleItems||[],daily_expenses:expenses||[],daily_purchases:purchases||[],daily_purchase_items:purchaseItems||[],stock_movements:movements||[],warehouse_imports:receipts||[],staff_expense_claims:claims||[],staff_payroll_entries:staffLedger||[],personal_finance:personalFinance||[],notifications:notices,personal_transactions:entries.filter(e=>e.transaction_date===today()),reminders};
+   const data={business:'LADYBUG Bags Store',date:today(),branches,summary,daily_sales:sales||[],daily_sale_items:saleItems||[],daily_expenses:expenses||[],daily_purchases:purchases||[],daily_purchase_items:purchaseItems||[],stock_movements:movements||[],warehouse_imports:receipts||[],staff_expense_claims:claims||[],staff_payroll_entries:staffLedger||[],staff_attendance:attendance||[],personal_finance:personalFinance||[],notifications:notices,personal_transactions:entries.filter(e=>e.transaction_date===today()),reminders};
    const a=document.createElement('a');const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));a.href=url;a.download='ladybug-daily-report-'+today()+'.json';a.click();URL.revokeObjectURL(url);setMessage('Daily activity report downloaded.');
   }catch(e){setError(e instanceof Error?e.message:'Daily report export failed.');}
   finally{setBusy(false);}
