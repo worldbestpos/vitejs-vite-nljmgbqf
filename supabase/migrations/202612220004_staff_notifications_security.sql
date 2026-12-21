@@ -55,6 +55,7 @@ create or replace function public.ladybug_notify_staff_ledger()
 returns trigger language plpgsql security definer set search_path=public as $$
 declare v_title text; v_message text;
 begin
+ if not exists(select 1 from public.companies c where c.id=new.company_id and c.company_name='LADYBUG Bags Store') then return new; end if;
  v_title:=case new.entry_type when 'bonus' then 'Bonus added' when 'advance' then 'Money received / advance recorded' when 'salary' then 'Salary credited' when 'salary_paid' then 'Salary paid' else 'Staff account updated' end;
  v_message:=new.currency||' '||new.amount::text||case when coalesce(new.note,'')='' then '' else ' · '||new.note end;
  insert into public.staff_notifications(company_id,user_id,title,message,notification_type) values(new.company_id,new.user_id,v_title,v_message,'payroll');
@@ -67,6 +68,7 @@ create trigger ladybug_notify_staff_ledger after insert on public.staff_ledger_e
 create or replace function public.ladybug_notify_staff_salary_setting()
 returns trigger language plpgsql security definer set search_path=public as $$
 begin
+ if not exists(select 1 from public.companies c where c.id=new.company_id and c.company_name='LADYBUG Bags Store') then return new; end if;
  insert into public.staff_notifications(company_id,user_id,title,message,notification_type)
  values(new.company_id,new.user_id,'Salary details updated','Monthly salary: '||new.currency||' '||new.monthly_salary::text||' · Salary day: '||new.salary_day::text,'payroll');
  return new;
@@ -80,7 +82,7 @@ returns void language plpgsql security definer set search_path=public as $$
 declare v_setting record; v_today date:=timezone('Asia/Kathmandu',now())::date;
 begin
  if auth.uid() is null then raise exception 'Sign in required'; end if;
- for v_setting in select company_id,monthly_salary,salary_day,currency from public.staff_compensation_settings where user_id=auth.uid() loop
+ for v_setting in select s.company_id,s.monthly_salary,s.salary_day,s.currency from public.staff_compensation_settings s join public.companies c on c.id=s.company_id where s.user_id=auth.uid() and c.company_name='LADYBUG Bags Store' loop
   if extract(day from v_today)::int=v_setting.salary_day
    and not exists(select 1 from public.staff_notifications n where n.company_id=v_setting.company_id and n.user_id=auth.uid() and n.notification_type='salary_due' and (n.created_at at time zone 'Asia/Kathmandu')::date=v_today) then
    insert into public.staff_notifications(company_id,user_id,title,message,notification_type)
