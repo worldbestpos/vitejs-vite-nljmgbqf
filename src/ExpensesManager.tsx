@@ -95,6 +95,14 @@ export default function ExpensesManager({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+  const [claims, setClaims] = useState<any[]>([]);
+  const [claimReason, setClaimReason] = useState('');
+  const [claimAmount, setClaimAmount] = useState('');
+  const [claimDate, setClaimDate] = useState(today());
+  const [claimDescription, setClaimDescription] = useState('');
+  const [claimSaving, setClaimSaving] = useState(false);
+  const [claimNames, setClaimNames] = useState<Record<string,string>>({});
+  const [claimBranches, setClaimBranches] = useState<Record<string,string>>({});
 
   const [editingId, setEditingId] = useState<string | null>(null);
   const [search, setSearch] = useState('');
@@ -113,6 +121,34 @@ export default function ExpensesManager({
   };
 
   const [form, setForm] = useState(emptyForm);
+
+  async function loadClaims() {
+    const query = supabase.from('staff_expense_claims').select('*').eq('company_id', companyId).order('created_at', { ascending: false }).limit(250);
+    if (!isOwner) { const { data: auth } = await supabase.auth.getUser(); query.eq('submitted_by', auth.user?.id || ''); }
+    const { data, error: claimError } = await query;
+    if (claimError) { setError(claimError.message); return; }
+    const rows = data || []; setClaims(rows);
+    const userIds = [...new Set(rows.map((row: any) => row.submitted_by).filter(Boolean))];
+    const branchIds = [...new Set(rows.map((row: any) => row.branch_id).filter(Boolean))];
+    if (userIds.length) { const { data: people } = await supabase.from('profiles').select('id,full_name').in('id',userIds); const map: Record<string,string>={}; (people||[]).forEach((p:any)=>map[p.id]=p.full_name||'Staff member'); setClaimNames(map); }
+    if (branchIds.length) { const { data: branches } = await supabase.from('branches').select('id,branch_name').in('id',branchIds); const map: Record<string,string>={}; (branches||[]).forEach((b:any)=>map[b.id]=b.branch_name); setClaimBranches(map); }
+  }
+  async function submitClaim(event: FormEvent) {
+    event.preventDefault(); const amount=Number(claimAmount);
+    if(!claimReason.trim()||!Number.isFinite(amount)||amount<=0){setError(tr('Enter an expense reason and a valid amount.','खर्चको कारण र सही रकम लेख्नुहोस्।'));return;}
+    setClaimSaving(true);setError('');setSuccess('');
+    try { const {data:auth}=await supabase.auth.getUser(); if(!auth.user)throw new Error('Please sign in again.');
+      const {error:saveError}=await supabase.from('staff_expense_claims').insert({company_id:companyId,branch_id:branchId,submitted_by:auth.user.id,expense_date:claimDate,reason:claimReason.trim(),description:claimDescription.trim()||null,amount});
+      if(saveError)throw saveError;setClaimReason('');setClaimAmount('');setClaimDescription('');setClaimDate(today());setSuccess(tr('Expense claim submitted to the owner.','खर्च दाबी मालिकलाई पठाइयो।'));await loadClaims();
+    } catch(err:any){setError(err.message||'Could not submit expense claim.');} finally{setClaimSaving(false);}
+  }
+  async function reviewClaim(id:string,status:'approved'|'rejected') {
+    const note=window.prompt(status==='approved'?tr('Optional approval note:','स्वीकृति टिप्पणी:'):tr('Reason for rejection:','अस्वीकार गर्नुको कारण:'))||'';
+    if(status==='rejected'&&!note.trim()){setError(tr('Please enter a reason before rejecting.','अस्वीकार गर्नुअघि कारण लेख्नुहोस्।'));return;}
+    const {data:auth}=await supabase.auth.getUser();
+    const {error:reviewError}=await supabase.from('staff_expense_claims').update({status,reviewed_by:auth.user?.id||null,reviewed_at:new Date().toISOString(),review_note:note.trim()||null}).eq('id',id).eq('company_id',companyId).eq('status','pending');
+    if(reviewError)setError(reviewError.message);else{setSuccess(tr('Expense claim reviewed.','खर्च दाबी समीक्षा गरियो।'));await loadClaims();}
+  }
 
   async function loadData() {
     setLoading(true);
@@ -389,6 +425,21 @@ export default function ExpensesManager({
         </div>
       )}
 
+      <section style={{background:'#fff',border:'1px solid #e6e9ef',borderRadius:12,padding:18,display:'grid',gap:14}}>
+        <div><h3 style={{margin:'0 0 5px'}}>{tr('Staff Expense Claims','कर्मचारी खर्च दाबी')}</h3><p style={{margin:0,color:'#718096',fontSize:13}}>{isOwner?tr('Review staff expenses across your shops. Approval records the claim only; it does not automatically pay it.','सबै पसलका कर्मचारी खर्च समीक्षा गर्नुहोस्। स्वीकृतिले दाबी मात्र रेकर्ड गर्छ, भुक्तानी गर्दैन।'):tr('Submit money you spent for the shop. The owner will review it.','पसलका लागि गरेको खर्च पठाउनुहोस्। मालिकले समीक्षा गर्नुहुनेछ।')}</p></div>
+        {!canManage&&<form onSubmit={submitClaim} style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(180px,1fr))',gap:12}}>
+          <label><span style={labelText}>{tr('Expense reason','खर्चको कारण')} *</span><input required value={claimReason} onChange={e=>setClaimReason(e.target.value)} style={inputStyle}/></label>
+          <label><span style={labelText}>{tr('Amount','रकम')} ({currency}) *</span><input required type="number" min="0.01" step="0.01" value={claimAmount} onChange={e=>setClaimAmount(e.target.value)} style={inputStyle}/></label>
+          <label><span style={labelText}>{tr('Date','मिति')}</span><input type="date" value={claimDate} onChange={e=>setClaimDate(e.target.value)} style={inputStyle}/></label>
+          <label style={{gridColumn:'1/-1'}}><span style={labelText}>{tr('Details (optional)','विवरण (ऐच्छिक)')}</span><input value={claimDescription} onChange={e=>setClaimDescription(e.target.value)} style={inputStyle}/></label>
+          <div><button type="submit" disabled={claimSaving} style={buttonStyle}>{claimSaving?tr('Submitting…','पठाउँदैछ…'):tr('Submit for Approval','स्वीकृतिका लागि पठाउनुहोस्')}</button></div>
+        </form>}
+        <div style={{overflowX:'auto'}}><table style={{width:'100%',borderCollapse:'collapse',minWidth:720,fontSize:13}}><thead><tr>{['Date','Shop','Staff','Reason','Amount','Status','Review'].map(h=><th key={h} style={thStyle}>{tr(h,h==='Date'?'मिति':h==='Shop'?'पसल':h==='Staff'?'कर्मचारी':h==='Reason'?'कारण':h==='Amount'?'रकम':h==='Status'?'स्थिति':'समीक्षा')}</th>)}</tr></thead><tbody>
+          {claims.map(claim=><tr key={claim.id}><td style={tdStyle}>{claim.expense_date}</td><td style={tdStyle}>{claimBranches[claim.branch_id]||'—'}</td><td style={tdStyle}>{claimNames[claim.submitted_by]||tr('Staff member','कर्मचारी')}</td><td style={{...tdStyle,whiteSpace:'normal'}}>{claim.reason}{claim.description&&<div style={{color:'#718096',fontSize:11}}>{claim.description}</div>}</td><td style={tdStyle}>{money(Number(claim.amount))}</td><td style={tdStyle}><strong style={{color:claim.status==='approved'?'#15803d':claim.status==='rejected'?'#b42318':'#b7791f'}}>{tr(claim.status,claim.status==='approved'?'स्वीकृत':claim.status==='rejected'?'अस्वीकृत':'बाँकी')}</strong></td><td style={tdStyle}>{isOwner&&claim.status==='pending'?<div style={{display:'flex',gap:6}}><button type="button" style={smallButton} onClick={()=>reviewClaim(claim.id,'approved')}>{tr('Approve','स्वीकृत')}</button><button type="button" style={{...smallButton,color:'#b42318'}} onClick={()=>reviewClaim(claim.id,'rejected')}>{tr('Reject','अस्वीकार')}</button></div>:claim.review_note||'—'}</td></tr>)}
+          {!claims.length&&<tr><td style={tdStyle} colSpan={7}>{tr('No staff expense claims yet.','कर्मचारी खर्च दाबी छैन।')}</td></tr>}
+        </tbody></table></div>
+      </section>
+
       <div style={{
         display: 'grid',
         gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
@@ -439,7 +490,7 @@ export default function ExpensesManager({
         borderRadius: 12,
         padding: 20,
       }}>
-        <div style={{
+        {canManage && <div style={{
           display: 'flex',
           justifyContent: 'space-between',
           alignItems: 'center',
@@ -597,7 +648,7 @@ export default function ExpensesManager({
                 ? tr('Close Categories', 'शीर्षक बन्द गर्नुहोस्')
                 : tr('+ Add Category', '+ शीर्षक थप्नुहोस्')}
             </button>
-          </div>
+          </div>}
         </form>
 
         {showCategoryForm && (
