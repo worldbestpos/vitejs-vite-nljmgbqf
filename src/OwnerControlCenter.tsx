@@ -10,7 +10,7 @@ type Notice={id:string;title:string;message:string;notification_type:string;is_r
 const today=()=>new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Kathmandu'});
 const money=(n:number,c='NPR')=>new Intl.NumberFormat('en-IN',{style:'currency',currency:c,maximumFractionDigits:0}).format(Number(n||0));
 const BACKUP_TABLES=[
- 'branches','company_settings','warehouses','product_categories','products','customers','suppliers','customer_price_rules','product_unit_conversions',
+ 'branches','company_settings','warehouses','bag_units','bag_unit_service_events','product_categories','products','customers','suppliers','customer_price_rules','product_unit_conversions',
  'branch_inventory','warehouse_inventory','warehouse_receipts','stock_movements',
  'sales','sale_items','purchases','purchase_items','payments','credit_entries','credit_transactions',
  'wholesale_quotes','wholesale_quote_items','wholesale_sales_orders','wholesale_sales_order_items',
