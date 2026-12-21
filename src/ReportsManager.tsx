@@ -596,8 +596,9 @@ export default function ReportsManager({ companyId, branchId, currency, canViewA
         .select('sale_id, branch_id, staff_user_id, created_at')
         .eq('company_id', companyId).in('branch_id', reportBranchIds)
         .gte('created_at', start).lte('created_at', end);
-      if (attributionError) throw attributionError;
-      const staffIds = [...new Set((attributionRows || []).map((row: any) => row.staff_user_id).filter(Boolean))];
+      if (attributionError && !['42P01', 'PGRST205'].includes(String((attributionError as any).code || ''))) throw attributionError;
+      const safeAttributionRows = attributionError ? [] : (attributionRows || []);
+      const staffIds = [...new Set(safeAttributionRows.map((row: any) => row.staff_user_id).filter(Boolean))];
       let staffProfiles: any[] = [];
       if (staffIds.length) {
         const { data: profileRows, error: profileError } = await supabase.from('profiles').select('id, full_name').in('id', staffIds);
@@ -605,7 +606,7 @@ export default function ReportsManager({ companyId, branchId, currency, canViewA
         staffProfiles = profileRows || [];
       }
       const staffNames = new Map(staffProfiles.map((profile: any) => [profile.id, profile.full_name || 'Staff member']));
-      setSalesAttribution((attributionRows || []).map((row: any) => ({ ...row, staff_name: staffNames.get(row.staff_user_id) || 'Staff member' })));
+      setSalesAttribution(safeAttributionRows.map((row: any) => ({ ...row, staff_name: staffNames.get(row.staff_user_id) || 'Staff member' })));
     } catch (err: any) {
       setError(err?.message || 'Unable to load reports.');
     }
