@@ -85,3 +85,11 @@ Deploy the development branch to a Vercel preview first. Keep `main` and the pro
 - [ ] Reports reconciled against test transactions
 - [ ] Mobile and desktop layouts checked
 - [ ] Production environment variables verified
+
+## LADYBUG Bags Store owner workflow
+
+The owner workspace uses one central warehouse and two retail locations. It includes China-import landed-cost capture, atomic stock transfers, shop-level sales and expenses, payroll/advances, staff expense claims, owner personal finance, due reminders, realtime activity alerts, and JSON daily/full business backups.
+
+The owner backup restores by merging records for the same business ID. It does not delete current rows and does not contain authentication passwords or uploaded media. Keep separate backups of authentication configuration and media storage.
+
+Before production release, run `npm ci`, `npm run build`, and `npm run lint`, then test the warehouse/shop transfer flows and staff permissions with real test accounts.
