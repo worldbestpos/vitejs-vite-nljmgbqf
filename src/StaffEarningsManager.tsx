@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { supabase } from './supabase';
 import './StaffEarningsManager.css';
 
@@ -28,5 +28,36 @@ export default function StaffEarningsManager({companyId,currency,role,canManage}
  {manager&&<form className="staff-card" onSubmit={saveSalary}><h3>{names[selected]||'Staff member'} · Salary setup</h3><div className="staff-grid"><label>Monthly salary<input type="number" min="0" value={salary} onChange={e=>setSalary(e.target.value)}/></label><label>Salary date (day of month)<input type="number" min="1" max="31" value={salaryDay} onChange={e=>setSalaryDay(e.target.value)}/></label></div><button disabled={busy}>Save salary</button></form>}
  {manager&&<form className="staff-card" onSubmit={add}><h3>Add payment or expense</h3><div className="staff-grid"><label>Type<select value={type} onChange={e=>setType(e.target.value)}>{TYPES.map(t=><option key={t[0]} value={t[0]}>{t[1]}</option>)}</select></label><label>Amount ({currency})<input type="number" min="0.01" step="0.01" required value={amount} onChange={e=>setAmount(e.target.value)}/></label><label>Date<input type="date" value={date} onChange={e=>setDate(e.target.value)}/></label><label>Note<input value={note} onChange={e=>setNote(e.target.value)} placeholder="Optional"/></label></div><button disabled={busy}>Add record</button></form>}
  <section className="staff-card"><h3>Payment history</h3><div className="staff-table"><table><thead><tr><th>Date</th><th>Type</th><th>Amount</th><th>Note</th></tr></thead><tbody>{entries.map(e=><tr key={e.id}><td>{e.entry_date}</td><td>{TYPES.find(t=>t[0]===e.entry_type)?.[1]||e.entry_type}</td><td>{currency} {Number(e.amount).toLocaleString()}</td><td>{e.note||'—'}</td></tr>)}</tbody></table>{!entries.length&&<p>No records yet.</p>}</div></section></>}
+ </div>;
+}
+
+
+export function StaffNotificationBell({companyId,staffId}:{companyId:string;staffId:string}){
+ const [items,setItems]=useState<StaffNotice[]>([]);
+ const [open,setOpen]=useState(false);
+ const [sound,setSound]=useState(()=>localStorage.getItem('ladybug-staff-notification-sound')==='on');
+ const refresh=useCallback(async()=>{
+  await supabase.rpc('ladybug_create_salary_due_notice');
+  const {data}=await supabase.from('staff_notifications').select('id,title,message,is_read,created_at').eq('company_id',companyId).eq('user_id',staffId).order('created_at',{ascending:false}).limit(20);
+  setItems((data||[]) as StaffNotice[]);
+ },[companyId,staffId]);
+ useEffect(()=>{
+  void refresh();
+  const channel=supabase.channel('ladybug-staff-bell-'+staffId).on('postgres_changes',{event:'INSERT',schema:'public',table:'staff_notifications',filter:'user_id=eq.'+staffId},payload=>{
+   const item=payload.new as StaffNotice;setItems(current=>[item,...current].slice(0,20));
+   if(sound){try{const AudioCtx=window.AudioContext||(window as any).webkitAudioContext;const ctx=new AudioCtx();const oscillator=ctx.createOscillator();const gain=ctx.createGain();oscillator.connect(gain);gain.connect(ctx.destination);oscillator.frequency.value=660;gain.gain.value=.045;oscillator.start();oscillator.stop(ctx.currentTime+.13);oscillator.onended=()=>void ctx.close();}catch{}}
+  }).subscribe();
+  return()=>{void supabase.removeChannel(channel);};
+ },[refresh,staffId,sound]);
+ async function markRead(){await supabase.from('staff_notifications').update({is_read:true}).eq('company_id',companyId).eq('user_id',staffId).eq('is_read',false);setItems(v=>v.map(n=>({...n,is_read:true})));}
+ const unread=items.filter(n=>!n.is_read).length;
+ return <div style={{position:'relative'}}>
+  <button className="occ-bell" aria-label="Staff notifications" onClick={()=>setOpen(v=>!v)}>🔔{unread>0&&<i>{unread>9?'9+':unread}</i>}</button>
+  {open&&<div className="occ-bell-pop" style={{right:0}}>
+   <div className="occ-panel-title"><strong>My notifications</strong><button onClick={()=>void markRead()}>Mark read</button></div>
+   <label className="occ-sound-toggle"><input type="checkbox" checked={sound} onChange={e=>{setSound(e.target.checked);localStorage.setItem('ladybug-staff-notification-sound',e.target.checked?'on':'off');}}/> Sound alerts</label>
+   {items.map(n=><div className={'occ-notice '+(!n.is_read?'unread':'')} key={n.id}><span className="occ-dot"/><div><strong>{n.title}</strong><p>{n.message}</p><small>{new Date(n.created_at).toLocaleString()}</small></div></div>)}
+   {!items.length&&<p>No notifications yet.</p>}
+  </div>}
  </div>;
 }
