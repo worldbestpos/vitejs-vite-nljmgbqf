@@ -6,6 +6,8 @@ type Props = {
   companyId: string;
   branchId: string;
   currency: string;
+  isOwner: boolean;
+  canManage: boolean;
 };
 
 type Expense = {
@@ -56,6 +58,8 @@ export default function ExpensesManager({
   companyId,
   branchId,
   currency,
+  isOwner,
+  canManage,
 }: Props) {
   const { language } = useLanguage();
   const ne = language === 'ne';
