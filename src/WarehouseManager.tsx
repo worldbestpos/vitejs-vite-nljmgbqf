@@ -96,7 +96,6 @@ export default function WarehouseManager({ companyId, branchId, currency }: Prop
   }
 
   const productName = (id: string) => products.find(p => p.id === id)?.product_name || 'Unknown product';
-  const warehouseName = (id: string) => warehouses.find(w => w.id === id)?.warehouse_name || 'Warehouse';
   const available = (product: string) => stock.find(s => s.warehouse_id === warehouseId && s.product_id === product);
 
   return <div style={{ display: 'grid', gap: 18, color: 'var(--drg-text,#e8f3ed)' }}>
