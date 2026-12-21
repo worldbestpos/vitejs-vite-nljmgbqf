@@ -12,7 +12,7 @@ const money=(n:number,c='NPR')=>new Intl.NumberFormat('en-IN',{style:'currency',
 const BACKUP_TABLES=[
  'branches','company_settings','warehouses','product_categories','products','branch_inventory','stock_movements','warehouse_receipts','warehouse_inventory',
  'sales','sale_items','purchases','purchase_items','expenses','expense_categories','customers','suppliers',
- 'company_members','branch_memberships','user_permissions','staff_compensation_settings','staff_ledger_entries',
+ 'company_members','branch_memberships','user_permissions','staff_compensation_settings','staff_ledger_entries','staff_notifications',
  'owner_finance_accounts','owner_finance_entries','owner_payment_reminders','owner_notifications'
 ] as const;
 const CONFLICTS:Record<string,string>={company_members:'company_id,user_id',branch_memberships:'branch_id,user_id',branch_inventory:'branch_id,product_id',warehouse_inventory:'warehouse_id,product_id',staff_compensation_settings:'company_id,user_id',company_settings:'company_id'};
