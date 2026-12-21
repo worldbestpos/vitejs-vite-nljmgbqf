@@ -16,7 +16,7 @@ function readCsvRows(source: string): string[][] {
     if (ch === '"' && quoted && source[i + 1] === '"') { cell += '"'; i++; }
     else if (ch === '"') quoted = !quoted;
     else if (ch === ',' && !quoted) { row.push(cell.trim()); cell = ''; }
-    else if ((ch === '\\n' || ch === '\\r') && !quoted) { if (ch === '\\r' && source[i + 1] === '\\n') i++; row.push(cell.trim()); cell = ''; if (row.some(v => v)) rows.push(row); row = []; }
+    else if ((ch === '\n' || ch === '\r') && !quoted) { if (ch === '\r' && source[i + 1] === '\n') i++; row.push(cell.trim()); cell = ''; if (row.some(v => v)) rows.push(row); row = []; }
     else cell += ch;
   }
   row.push(cell.trim()); if (row.some(v => v)) rows.push(row); return rows;
@@ -120,7 +120,7 @@ export default function WarehouseManager({ companyId, branchId, currency }: Prop
     try {
       const data = readCsvRows(await file.text());
       if (data.length < 2) throw new Error('CSV needs a header and at least one product row.');
-      const headers = data[0].map(v => v.toLowerCase().replace(/[\\s-]+/g,'_'));
+      const headers = data[0].map(v => v.toLowerCase().replace(/[\s-]+/g,'_'));
       const find = (names:string[]) => headers.findIndex(h=>names.includes(h));
       const skuIndex=find(['sku','product_sku','barcode','product_barcode']);
       const qtyIndex=find(['quantity','qty']);
@@ -164,7 +164,7 @@ export default function WarehouseManager({ companyId, branchId, currency }: Prop
   }
 
   function downloadBatchTemplate(){
-    const csv='sku,quantity,goods_cost_foreign\\nLB-TOTE-001,24,480\\nLB-SHOULDER-002,12,360\\n';
+    const csv='sku,quantity,goods_cost_foreign\nLB-TOTE-001,24,480\nLB-SHOULDER-002,12,360\n';
     const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8;'}));
     const a=document.createElement('a');a.href=url;a.download='ladybug-china-shipment-template.csv';a.click();URL.revokeObjectURL(url);
   }
