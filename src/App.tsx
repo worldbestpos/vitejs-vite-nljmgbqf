@@ -96,7 +96,7 @@ function canAccessMenuItem(name: string, role: string, permissions: string[]) {
     Reports: ['reports.view'], 'Business Management': ['sales.create', 'sales.manage'],
     'Shop Profile': ['settings.manage'], Settings: ['settings.manage'],
     'Staff & Permissions': [],
-    'Staff Earnings': [],
+    'Staff Earnings': ['staff.finance.view', 'staff.finance.manage'],
   };
   return (required[name] ?? []).some(permission => permissions.includes(permission));
 }
@@ -707,7 +707,7 @@ useEffect(() => {
           ) : page === 'Staff & Permissions' ? (
             <ShopStaffManager companyId={workspace.companyId} />
           ) : page === 'Staff Earnings' ? (
-            <StaffEarningsManager companyId={workspace.companyId} currency={workspace.currency} role={workspace.role} />
+            <StaffEarningsManager companyId={workspace.companyId} currency={workspace.currency} role={workspace.role} canManage={workspace.permissions.includes("staff.finance.manage")} />
           ) : page === 'Shop Profile' ? (
             <ShopProfileSettings
               companyId={workspace.companyId}
