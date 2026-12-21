@@ -18,6 +18,7 @@ import ShopProfileSettings from './ShopProfileSettings';
 import ShopStaffManager from './ShopStaffManager';
 import StaffEarningsManager from './StaffEarningsManager';
 import StaffAttendanceManager from './StaffAttendanceManager';
+import OwnerControlCenter, { OwnerNotificationBell } from './OwnerControlCenter';
 import { supabase } from './supabase';
 import { useLanguage } from './i18n';
 
@@ -50,6 +51,7 @@ type TranslationKey = Parameters<
 
 const menu = [
   { name: 'Dashboard', icon: '⌂', group: 'OVERVIEW' },
+  { name: 'Owner Control Center', icon: '✦', group: 'OVERVIEW' },
   { name: 'Products', icon: '▣', group: 'MANAGEMENT' },
   { name: 'Categories', icon: '▦', group: 'MANAGEMENT' },
   { name: 'Inventory', icon: '▤', group: 'MANAGEMENT' },
@@ -90,6 +92,7 @@ const groupTranslationKeys: Record<string, TranslationKey> = {
 };
 
 function canAccessMenuItem(name: string, role: string, permissions: string[]) {
+  if (name === 'Owner Control Center') return role === 'owner';
   if (role === 'owner' || name === 'Dashboard') return true;
   const required: Record<string, string[]> = {
     Products: ['products.manage'], Categories: ['products.manage'],
@@ -604,6 +607,7 @@ useEffect(() => {
           </div>
 
           <div className="drg-topbar-right">
+          {workspace.role === 'owner' && <OwnerNotificationBell companyId={workspace.companyId} ownerId={currentUserId} />}
           <select
   className="drg-layout-select"
   value={layoutMode}
@@ -641,7 +645,9 @@ useEffect(() => {
         </header>
 
         <section className="drg-content">
-          {page === 'Dashboard' ? (
+          {page === 'Owner Control Center' && workspace.role === 'owner' ? (
+            <OwnerControlCenter companyId={workspace.companyId} currency={workspace.currency} ownerId={currentUserId} />
+          ) : page === 'Dashboard' ? (
             <Dashboard
               workspace={workspace}
               counts={counts}
