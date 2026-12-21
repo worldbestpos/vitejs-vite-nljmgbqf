@@ -247,7 +247,7 @@ export default function WarehouseManager({ companyId, branchId, currency }: Prop
 
       {tab === 'batch' && <form onSubmit={receiveBatch} style={panel}>
         <h3 style={{marginTop:0}}>Receive a complete China shipment</h3>
-        <p style={{margin:0,opacity:.75}}>Upload one CSV for all products in the shipment. Shared freight, customs and transport costs are allocated across the products automatically.</p>
+        <p style={{margin:0,opacity:.75}}>Upload one CSV for all products. Add optional serial_codes separated by | to register every bag at the warehouse in the same shipment. Shared freight, customs and transport costs are allocated automatically.</p>
         <div style={{display:'flex',gap:10,flexWrap:'wrap',alignItems:'center'}}>
           <button type="button" onClick={downloadBatchTemplate} style={{...primary,background:'#27563d'}}>Download shipment CSV template</button>
           <label style={{...primary,display:'inline-flex',alignItems:'center',cursor:'pointer'}}>Choose shipment CSV<input type="file" accept=".csv,text/csv" style={{display:'none'}} onChange={e=>void loadBatchCsv(e.target.files?.[0])}/></label>
@@ -265,7 +265,7 @@ export default function WarehouseManager({ companyId, branchId, currency }: Prop
           <Field label={'Local transport ('+currency+')'}><input type="number" min="0" value={batchCosts.transport} onChange={e=>setBatchCosts(v=>({...v,transport:e.target.value}))} style={field}/></Field>
           <Field label={'Other landed cost ('+currency+')'}><input type="number" min="0" value={batchCosts.other} onChange={e=>setBatchCosts(v=>({...v,other:e.target.value}))} style={field}/></Field>
         </div>
-        {batchRows.length>0&&<div style={{overflowX:'auto'}}><table style={{width:'100%',borderCollapse:'collapse'}}><thead><tr>{['Line','Product','Quantity','Goods cost ('+purchaseCurrency+')','Check'].map(v=><th key={v} style={th}>{v}</th>)}</tr></thead><tbody>{batchRows.map(r=><tr key={r.line}><td style={td}>{r.line}</td><td style={td}>{r.product_label}</td><td style={td}>{r.quantity}</td><td style={td}>{r.goods_cost_foreign}</td><td style={{...td,color:r.error?'#ff9a9a':'#6ee7a8'}}>{r.error||'Ready'}</td></tr>)}</tbody></table><p>{batchRows.filter(r=>!r.error).length} valid / {batchRows.length} total rows. Invalid rows will be skipped; valid rows are received together.</p></div>}
+        {batchRows.length>0&&<div style={{overflowX:'auto'}}><table style={{width:'100%',borderCollapse:'collapse'}}><thead><tr>{['Line','Product','Quantity','Goods cost ('+purchaseCurrency+')','Serials','Check'].map(v=><th key={v} style={th}>{v}</th>)}</tr></thead><tbody>{batchRows.map(r=><tr key={r.line}><td style={td}>{r.line}</td><td style={td}>{r.product_label}</td><td style={td}>{r.quantity}</td><td style={td}>{r.goods_cost_foreign}</td><td style={td}>{r.serial_codes.length?r.serial_codes.length+' barcode(s)':'Not supplied'}</td><td style={{...td,color:r.error?'#ff9a9a':'#6ee7a8'}}>{r.error||'Ready'}</td></tr>)}</tbody></table><p>{batchRows.filter(r=>!r.error).length} valid / {batchRows.length} total rows. Invalid rows will be skipped; valid rows are received together.</p></div>}
         <Field label="Shipment notes"><textarea value={batchNotes} onChange={e=>setBatchNotes(e.target.value)} style={{...field,minHeight:70}}/></Field>
         <button disabled={saving||!warehouses.length||!batchRows.some(r=>!r.error)} style={primary}>{saving?'Receiving shipment…':'Receive all valid products into warehouse'}</button>
       </form>}
