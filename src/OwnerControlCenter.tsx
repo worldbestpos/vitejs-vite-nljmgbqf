@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { supabase } from './supabase';
 import './OwnerControlCenter.css';
 
@@ -61,7 +61,6 @@ export default function OwnerControlCenter({companyId,currency,ownerId}:{company
    const units=stockRows.reduce((s:number,r:any)=>s+Number(r.quantity_on_hand||0),0)+warehouseRows.reduce((s:number,r:any)=>s+Number(r.quantity_on_hand||0),0);
    const stockValue=stockRows.reduce((s:number,r:any)=>s+Number(r.quantity_on_hand||0)*Number(r.average_cost||0),0)+warehouseRows.reduce((s:number,r:any)=>s+Number(r.quantity_on_hand||0)*Number(r.average_cost||0),0);
    const sales=(ss||[]).filter((r:any)=>allowed.includes(r.branch_id)&&!['cancelled','void','refunded'].includes(String(r.status||'').toLowerCase()));
-   const saleIds= new Set(sales.map((r:any)=>r.branch_id));
    const salesTotal=sales.reduce((s:number,r:any)=>s+Number(r.total_amount||0),0);
    const items=(si||[]).filter((r:any)=>allowed.includes(r.branch_id));
    const margin=items.reduce((s:number,r:any)=>s+Number(r.line_total||0)-Number(r.quantity||0)*Number(r.unit_cost||0),0);
@@ -143,7 +142,7 @@ export default function OwnerControlCenter({companyId,currency,ownerId}:{company
  </div>;
 }
 function Stat({label,value}:{label:string;value:string}){return <div className="occ-stat"><span>{label}</span><strong>{value}</strong></div>}
-function Field({label,children}:{label:string;children:React.ReactNode}){return <label className="occ-field"><span>{label}</span>{children}</label>}
+function Field({label,children}:{label:string;children:ReactNode}){return <label className="occ-field"><span>{label}</span>{children}</label>}
 
 export function OwnerNotificationBell({companyId,ownerId}:{companyId:string;ownerId:string}){
  const [items,setItems]=useState<Notice[]>([]);const [open,setOpen]=useState(false);const [enabled,setEnabled]=useState(()=>localStorage.getItem('ladybug-notification-sound')==='on');
