@@ -530,8 +530,11 @@ export default function SalesManager({ companyId, branchId, currency }: Props) {
         items: [...cart],
         date: new Date().toISOString(),
       });
+      const {data:autoAssigned}=await supabase.from('bag_units').select('product_id').eq('company_id',companyId).eq('sale_id',data.sale_id).eq('status','sold');
+      const autoCounts:Record<string,number>={};
+      for(const unit of autoAssigned||[]) autoCounts[unit.product_id]=(autoCounts[unit.product_id]||0)+1;
       setPendingSerialSale({id:data.sale_id,bill_number:data.bill_number,items:cart.map(item=>({product_id:item.product.id,product_name:item.product.product_name,quantity:item.quantity}))});
-      setSerialAssigned({});
+      setSerialAssigned(autoCounts);
       setSerialScan('');
 
       setCart([]);
@@ -894,12 +897,13 @@ export default function SalesManager({ companyId, branchId, currency }: Props) {
                 </button>
               </div>
               {pendingSerialSale && pendingSerialSale.id===lastBill.sale_id && <div style={{marginTop:14,paddingTop:12,borderTop:'1px solid #e5e8ed'}}>
-                <b>Scan bag serials for this bill (optional)</b>
-                <div style={styles.muted}>Scan each physical bag barcode below. This links the bag to the completed sale without changing the bill total.</div>
-                <div style={{display:'flex',gap:8,marginTop:10,flexWrap:'wrap'}}>
-                  <input autoFocus value={serialScan} onChange={e=>setSerialScan(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();void assignScannedSerial();}}} placeholder="Scan serial barcode and press Enter" style={{...styles.input,flex:'1 1 220px'}}/>
+                <b>Bag serials linked to this bill</b>
+                <div style={styles.muted}>Registered bag barcodes are assigned automatically during checkout. Scan only any remaining unregistered physical units.</div>
+                {pendingSerialSale.items.some(item=>(serialAssigned[item.product_id]||0)<item.quantity) && <div style={{display:'flex',gap:8,marginTop:10,flexWrap:'wrap'}}>
+                  <input autoFocus value={serialScan} onChange={e=>setSerialScan(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();void assignScannedSerial();}}} placeholder="Scan remaining serial and press Enter" style={{...styles.input,flex:'1 1 220px'}}/>
                   <button disabled={serialSaving||!serialScan.trim()} style={styles.button} onClick={()=>void assignScannedSerial()}>{serialSaving?'Saving…':'Assign serial'}</button>
-                </div>
+                </div>}
+                {!pendingSerialSale.items.some(item=>(serialAssigned[item.product_id]||0)<item.quantity)&&<div style={{fontSize:12,color:'#167c48',marginTop:8}}>All units on this bill have serials assigned.</div>}
                 <div style={{display:'grid',gap:5,marginTop:10}}>
                   {pendingSerialSale.items.map(item=><div key={item.product_id} style={{display:'flex',justifyContent:'space-between',gap:8,fontSize:12}}><span>{item.product_name}</span><b>{serialAssigned[item.product_id]||0} / {item.quantity} scanned</b></div>)}
                 </div>
