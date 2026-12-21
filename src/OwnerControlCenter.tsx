@@ -11,8 +11,8 @@ const today=()=>new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Kathmandu'
 const money=(n:number,c='NPR')=>new Intl.NumberFormat('en-IN',{style:'currency',currency:c,maximumFractionDigits:0}).format(Number(n||0));
 const BACKUP_TABLES=[
  'branches','company_settings','warehouses','product_categories','products','customers','suppliers','customer_price_rules','product_unit_conversions',
- 'branch_inventory','warehouse_inventory','warehouse_receipts','stock_movements',
- 'sales','sale_items','bag_units','bag_unit_service_events','purchases','purchase_items','payments','credit_entries','credit_transactions',
+ 'branch_inventory','warehouse_inventory','warehouse_receipts','stock_movements','warehouse_inventory_movements',
+ 'sales','sale_items','bag_units','bag_unit_service_events','purchases','purchase_items','payments','bag_unit_returns','credit_entries','credit_transactions',
  'wholesale_quotes','wholesale_quote_items','wholesale_sales_orders','wholesale_sales_order_items',
  'expenses','expense_categories','audit_logs',
  'company_members','branch_memberships','user_permissions','staff_attendance','staff_compensation_settings','staff_ledger_entries','staff_notifications','staff_expense_claims',
@@ -24,7 +24,7 @@ export default function OwnerControlCenter({companyId,currency,ownerId}:{company
  const [tab,setTab]=useState<'overview'|'personal'|'reminders'|'backup'>('overview');
  const [branches,setBranches]=useState<Branch[]>([]);
  const [branchFilter,setBranchFilter]=useState('all');
- const [summary,setSummary]=useState({units:0,stockValue:0,sales:0,grossMargin:0,expenses:0,profit:0,staff:0,shops:0,losses:0,damagedBags:0,writeOffBags:0,repairCosts:0});
+ const [summary,setSummary]=useState({units:0,stockValue:0,sales:0,grossMargin:0,expenses:0,profit:0,staff:0,shops:0,losses:0,damagedBags:0,writeOffBags:0,repairCosts:0,returnedBags:0,refunds:0,warehouseLosses:0});
  const [accounts,setAccounts]=useState<Account[]>([]);
  const [entries,setEntries]=useState<Entry[]>([]);
  const [reminders,setReminders]=useState<Reminder[]>([]);
@@ -42,7 +42,7 @@ export default function OwnerControlCenter({companyId,currency,ownerId}:{company
  const load=useCallback(async()=>{
   setLoading(true);setError('');
   try{
-   const [{data:bs,error:be},{data:bi,error:bie},{data:wi,error:wie},{data:ss,error:se},{data:si,error:sie},{data:ex,error:ee},{data:sm,error:sme},{data:members,error:me},{data:branchMembers,error:bme},{data:ac,error:ae},{data:fe,error:fee},{data:rr,error:re},{data:nn,error:ne},{data:bagRows,error:bagError},{data:warehouseRowsForBags,error:warehouseBagsError},{data:serviceRows,error:serviceError}] = await Promise.all([
+   const [{data:bs,error:be},{data:bi,error:bie},{data:wi,error:wie},{data:ss,error:se},{data:si,error:sie},{data:ex,error:ee},{data:sm,error:sme},{data:members,error:me},{data:branchMembers,error:bme},{data:ac,error:ae},{data:fe,error:fee},{data:rr,error:re},{data:nn,error:ne},{data:bagRows,error:bagError},{data:warehouseRowsForBags,error:warehouseBagsError},{data:serviceRows,error:serviceError},{data:returnRows,error:returnError},{data:warehouseMovementRows,error:warehouseMovementError}] = await Promise.all([
     supabase.from('branches').select('id,branch_name,address,is_head_office').eq('company_id',companyId).eq('is_active',true).order('branch_name'),
     supabase.from('branch_inventory').select('branch_id,quantity_on_hand,average_cost,reorder_level').eq('company_id',companyId),
     supabase.from('warehouse_inventory').select('quantity_on_hand,average_cost').eq('company_id',companyId),
@@ -59,8 +59,10 @@ export default function OwnerControlCenter({companyId,currency,ownerId}:{company
 ,    supabase.from('bag_units').select('id,location_type,branch_id,warehouse_id,status').eq('company_id',companyId),
     supabase.from('warehouses').select('id,branch_id').eq('company_id',companyId),
     supabase.from('bag_unit_service_events').select('bag_unit_id,repair_cost').eq('company_id',companyId)
+    ,supabase.from('bag_unit_returns').select('branch_id,refund_amount,refund_status').eq('company_id',companyId)
+    ,supabase.from('warehouse_inventory_movements').select('warehouse_id,movement_type,quantity_delta,unit_cost').eq('company_id',companyId)
    ]);
-   const failure=[be,bie,wie,se,sie,ee,sme,me,bme,ae,fee,re,ne,bagError,warehouseBagsError,serviceError].find(Boolean);if(failure)throw failure;
+   const failure=[be,bie,wie,se,sie,ee,sme,me,bme,ae,fee,re,ne,bagError,warehouseBagsError,serviceError,returnError,warehouseMovementError].find(Boolean);if(failure)throw failure;
    const branchRows=(bs||[]) as Branch[];setBranches(branchRows);setAccounts((ac||[]) as Account[]);setEntries((fe||[]) as Entry[]);setReminders((rr||[]) as Reminder[]);setNotices((nn||[]) as Notice[]);
    const allowed=branchFilter==='all'?branchRows.map(b=>b.id):[branchFilter];
    const stockRows=(bi||[]).filter((r:any)=>allowed.includes(r.branch_id));
@@ -73,14 +75,18 @@ export default function OwnerControlCenter({companyId,currency,ownerId}:{company
    const damagedBags=scopedBagUnits.filter((u:any)=>u.status==='damaged'||u.status==='in_repair').length;
    const writeOffBags=scopedBagUnits.filter((u:any)=>u.status==='write_off').length;
    const repairCosts=(serviceRows||[]).filter((e:any)=>scopedBagIds.has(e.bag_unit_id)).reduce((sum:number,e:any)=>sum+Number(e.repair_cost||0),0);
+   const scopedReturns=(returnRows||[]).filter((r:any)=>branchFilter==='all'||allowed.includes(r.branch_id));
+   const returnedBags=scopedReturns.length;
+   const refunds=scopedReturns.filter((r:any)=>r.refund_status==='refunded').reduce((sum:number,r:any)=>sum+Number(r.refund_amount||0),0);
+   const warehouseLosses=(warehouseMovementRows||[]).filter((r:any)=>r.movement_type==='damage'&&Number(r.quantity_delta)<0&&warehouseBranchIds.has(r.warehouse_id)&&(branchFilter==='all'||allowed.includes(warehouseBranchIds.get(r.warehouse_id)))).reduce((sum:number,r:any)=>sum+Math.abs(Number(r.quantity_delta))*Number(r.unit_cost||0),0);
    const sales=(ss||[]).filter((r:any)=>allowed.includes(r.branch_id)&&!['cancelled','void','refunded'].includes(String(r.status||'').toLowerCase()));
    const salesTotal=sales.reduce((s:number,r:any)=>s+Number(r.total_amount||0),0);
    const saleIds=new Set(sales.map((r:any)=>r.id));const items=(si||[]).filter((r:any)=>allowed.includes(r.branch_id)&&saleIds.has(r.sale_id));
    const margin=items.reduce((s:number,r:any)=>s+Number(r.line_total||0)-Number(r.quantity||0)*Number(r.unit_cost||0),0);
    const expenses=(ex||[]).filter((r:any)=>allowed.includes(r.branch_id));
    const expenseTotal=expenses.reduce((s:number,r:any)=>s+Number(r.amount||0),0);
-   const expenseLoss=expenses.filter((r:any)=>/damage|break|loss|waste/i.test(String(r.description||''))).reduce((s:number,r:any)=>s+Number(r.amount||0),0);const damageLoss=(sm||[]).filter((r:any)=>allowed.includes(r.branch_id)&&r.movement_type==='damage'&&Number(r.quantity_delta)<0).reduce((s:number,r:any)=>s+Math.abs(Number(r.quantity_delta))*Number(r.unit_cost||0),0);const lossTotal=expenseLoss+damageLoss;const nonOwnerIds=new Set((members||[]).filter((m:any)=>m.role!=='owner').map((m:any)=>m.user_id));const staffCount=branchFilter==='all'?(members||[]).filter((m:any)=>m.role!=='owner').length:new Set((branchMembers||[]).filter((m:any)=>m.branch_id===branchFilter&&nonOwnerIds.has(m.user_id)).map((m:any)=>m.user_id)).size;
-   setSummary({units,stockValue,sales:salesTotal,grossMargin:margin,expenses:expenseTotal,profit:margin-expenseTotal-damageLoss,staff:staffCount,shops:branchRows.filter(b=>!b.is_head_office).length,losses:lossTotal,damagedBags,writeOffBags,repairCosts});
+   const expenseLoss=expenses.filter((r:any)=>/damage|break|loss|waste/i.test(String(r.description||''))).reduce((s:number,r:any)=>s+Number(r.amount||0),0);const damageLoss=(sm||[]).filter((r:any)=>allowed.includes(r.branch_id)&&r.movement_type==='damage'&&Number(r.quantity_delta)<0).reduce((s:number,r:any)=>s+Math.abs(Number(r.quantity_delta))*Number(r.unit_cost||0),0);const lossTotal=expenseLoss+damageLoss+warehouseLosses;const nonOwnerIds=new Set((members||[]).filter((m:any)=>m.role!=='owner').map((m:any)=>m.user_id));const staffCount=branchFilter==='all'?(members||[]).filter((m:any)=>m.role!=='owner').length:new Set((branchMembers||[]).filter((m:any)=>m.branch_id===branchFilter&&nonOwnerIds.has(m.user_id)).map((m:any)=>m.user_id)).size;
+   setSummary({units,stockValue,sales:salesTotal,grossMargin:margin,expenses:expenseTotal,profit:margin-expenseTotal-damageLoss,staff:staffCount,shops:branchRows.filter(b=>!b.is_head_office).length,losses:lossTotal,damagedBags,writeOffBags,repairCosts,returnedBags,refunds,warehouseLosses});
   }catch(e){setError(e instanceof Error?e.message:'Could not load owner dashboard.');}
   finally{setLoading(false);}
  },[companyId,ownerId,branchFilter]);
@@ -141,7 +147,7 @@ export default function OwnerControlCenter({companyId,currency,ownerId}:{company
   {error&&<p className="occ-error" role="alert">{error}</p>}{showMessage}
   {tab==='overview'&&<><div className="occ-filter"><label>View location<select value={branchFilter} onChange={e=>setBranchFilter(e.target.value)}><option value="all">All locations + warehouse</option>{branches.map(b=><option key={b.id} value={b.id}>{b.branch_name}</option>)}</select></label><span>{branches.filter(b=>!b.is_head_office).length} shops · 1 warehouse</span></div>
    {loading?<p>Loading business totals…</p>:<div className="occ-stats">
-    <Stat label="Total stock units" value={summary.units.toLocaleString()}/><Stat label="Stock cost value" value={money(summary.stockValue,currency)}/><Stat label="Sales recorded" value={money(summary.sales,currency)}/><Stat label="Gross margin" value={money(summary.grossMargin,currency)}/><Stat label="Shop expenses" value={money(summary.expenses,currency)}/><Stat label="Operating result*" value={money(summary.profit,currency)}/><Stat label="Recorded loss / damage" value={money(summary.losses,currency)}/><Stat label="Damaged / in repair bags" value={summary.damagedBags.toLocaleString()}/><Stat label="Written-off bags" value={summary.writeOffBags.toLocaleString()}/><Stat label="Recorded repair costs" value={money(summary.repairCosts,currency)}/><Stat label="Staff / shops" value={summary.staff+' / '+summary.shops}/>
+    <Stat label="Total stock units" value={summary.units.toLocaleString()}/><Stat label="Stock cost value" value={money(summary.stockValue,currency)}/><Stat label="Sales recorded" value={money(summary.sales,currency)}/><Stat label="Gross margin" value={money(summary.grossMargin,currency)}/><Stat label="Shop expenses" value={money(summary.expenses,currency)}/><Stat label="Operating result*" value={money(summary.profit,currency)}/><Stat label="Recorded loss / damage" value={money(summary.losses,currency)}/><Stat label="Damaged / in repair bags" value={summary.damagedBags.toLocaleString()}/><Stat label="Written-off bags" value={summary.writeOffBags.toLocaleString()}/><Stat label="Recorded repair costs" value={money(summary.repairCosts,currency)}/><Stat label="Returned bags" value={summary.returnedBags.toLocaleString()}/><Stat label="Refunds paid" value={money(summary.refunds,currency)}/><Stat label="Warehouse damage loss" value={money(summary.warehouseLosses,currency)}/><Stat label="Staff / shops" value={summary.staff+' / '+summary.shops}/>
    </div>}
    <div className="occ-actions"><button className="occ-button primary" onClick={()=>void exportDaily()} disabled={busy}>Download today’s report</button><button className="occ-button" onClick={()=>setTab('backup')}>Full backup / restore</button><button className="occ-button" onClick={()=>setTab('personal')}>Personal transactions</button></div>
    <p className="occ-note">*Operating result = recorded item gross margin minus recorded shop expenses. It is a management estimate, not a finalized accounting statement.</p>
