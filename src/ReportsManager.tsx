@@ -615,11 +615,12 @@ export default function ReportsManager({ companyId, branchId, currency, canViewA
     const damagedUnits = branchLosses.reduce((sum, item) => sum + Math.abs(Number(item.quantity_delta || 0)), 0);
     const damagedValue = branchLosses.reduce((sum, item) => sum + Math.abs(Number(item.quantity_delta || 0)) * Number(item.unit_cost || 0), 0);
     const damageReasons = ['BROKEN', 'DAMAGED', 'MISSING', 'OTHER'].map(reason => ({ reason, quantity: branchLosses.filter(item => String(item.notes || '').startsWith('[' + reason + ']')).reduce((sum, item) => sum + Math.abs(Number(item.quantity_delta || 0)), 0) })).filter(item => item.quantity > 0).map(item => `${item.reason.toLowerCase()}: ${item.quantity}`).join(' · ') || '—';
+    const recordedBy = [...new Set(branchLosses.map(item => { const match = String(item.notes || '').match(/Recorded by:\\s*([^·]+)/i); return match?.[1]?.trim(); }).filter(Boolean))].join(', ') || '—';
     const branchStock = inventory.filter(item => item.branch_id === branch.id);
     const stockUnits = branchStock.reduce((sum, item) => sum + Number(item.quantity_on_hand || 0), 0);
     const stockValue = branchStock.reduce((sum, item) => sum + Number(item.quantity_on_hand || 0) * Number(item.average_cost || 0), 0);
     const profit = revenue - cost - branchExpenses - damagedValue;
-    return { ...branch, sales: branchSales.reduce((sum, sale) => sum + Number(sale.total_amount || 0), 0), purchases: branchPurchases, expenses: branchExpenses, profit, loss: Math.max(0, -profit), damagedUnits, damagedValue, damageReasons, stockUnits, stockValue };
+    return { ...branch, sales: branchSales.reduce((sum, sale) => sum + Number(sale.total_amount || 0), 0), purchases: branchPurchases, expenses: branchExpenses, profit, loss: Math.max(0, -profit), damagedUnits, damagedValue, damageReasons, recordedBy, stockUnits, stockValue };
   }), [reportBranches, validSales, saleItems, expenses, purchases, inventory, stockLossMovements]);
 
   const totalSales = validSales.reduce(
@@ -1249,9 +1250,9 @@ export default function ReportsManager({ companyId, branchId, currency, canViewA
                   <p style={{ margin: '0 0 14px', color: '#8490a3', fontSize: 12 }}>{tr('Sales, purchases, expenses, estimated profit/loss and current stock by active location.', 'सक्रिय स्थानअनुसार बिक्री, खरिद, खर्च, अनुमानित नाफा/घाटा र हालको मौज्दात।')}</p>
                   <div style={{ overflowX: 'auto' }}>
                     <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 760, fontSize: 12 }}>
-                      <thead><tr>{['Location', 'Sales', 'Purchases', 'Expenses', 'Damaged / Lost Units', 'Loss Value', 'Reason breakdown', 'Est. Profit / Loss', 'Stock Units', 'Stock Value'].map(label => <th key={label} style={th}>{tr(label, label)}</th>)}</tr></thead>
+                      <thead><tr>{['Location', 'Sales', 'Purchases', 'Expenses', 'Damaged / Lost Units', 'Loss Value', 'Reason breakdown', 'Recorded by', 'Est. Profit / Loss', 'Stock Units', 'Stock Value'].map(label => <th key={label} style={th}>{tr(label, label)}</th>)}</tr></thead>
                       <tbody>
-                        {branchPerformance.length === 0 ? <tr><td style={td} colSpan={10}>{tr('No active locations found.', 'कुनै सक्रिय स्थान भेटिएन।')}</td></tr> : branchPerformance.map(branch => <tr key={branch.id}>
+                        {branchPerformance.length === 0 ? <tr><td style={td} colSpan={11}>{tr('No active locations found.', 'कुनै सक्रिय स्थान भेटिएन।')}</td></tr> : branchPerformance.map(branch => <tr key={branch.id}>
                           <td style={td}><strong>{branch.branch_name}</strong></td>
                           <td style={td}>{money(branch.sales, currency, language)}</td>
                           <td style={td}>{money(branch.purchases, currency, language)}</td>
@@ -1259,6 +1260,7 @@ export default function ReportsManager({ companyId, branchId, currency, canViewA
                           <td style={td}>{branch.damagedUnits.toLocaleString(dateLocale)}</td>
                           <td style={td}>{money(branch.damagedValue, currency, language)}</td>
                           <td style={td}>{branch.damageReasons}</td>
+                          <td style={td}>{branch.recordedBy}</td>
                           <td style={{ ...td, color: branch.profit >= 0 ? '#059669' : '#dc2626', fontWeight: 700 }}>{branch.profit >= 0 ? money(branch.profit, currency, language) : money(branch.loss, currency, language) + ' ' + tr('loss', 'घाटा')}</td>
                           <td style={td}>{branch.stockUnits.toLocaleString(dateLocale)}</td>
                           <td style={td}>{money(branch.stockValue, currency, language)}</td>
