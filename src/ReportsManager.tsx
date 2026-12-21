@@ -7,6 +7,7 @@ type Props = {
   companyId: string;
   branchId: string;
   currency: string;
+  canViewAll?: boolean;
 };
 
 type Tab =
@@ -461,7 +462,7 @@ function ExpenseBreakdown({
   );
 }
 
-export default function ReportsManager({ companyId, branchId, currency }: Props) {
+export default function ReportsManager({ companyId, branchId, currency, canViewAll = false }: Props) {
   const { language } = useLanguage();
   const ne = language === 'ne';
   const tr = (english: string, nepali: string) => ne ? nepali : english;
@@ -502,30 +503,40 @@ export default function ReportsManager({ companyId, branchId, currency }: Props)
     setError('');
 
     try {
+      let reportBranchIds = [branchId];
+      if (canViewAll) {
+        const { data: activeBranches, error: branchesError } = await supabase
+          .from('branches')
+          .select('id')
+          .eq('company_id', companyId)
+          .eq('is_active', true);
+        if (branchesError) throw branchesError;
+        reportBranchIds = (activeBranches || []).map((branch: { id: string }) => branch.id);
+      }
       const start = new Date(`${from}T00:00:00`).toISOString();
       const end = new Date(`${to}T23:59:59.999`).toISOString();
 
       const results = await Promise.all([
         supabase.from('sales').select('*')
-          .eq('company_id', companyId).eq('branch_id', branchId)
+          .eq('company_id', companyId).in('branch_id', reportBranchIds)
           .gte('sale_date', start).lte('sale_date', end)
           .order('sale_date', { ascending: false }),
 
         supabase.from('sale_items').select('*')
-          .eq('company_id', companyId).eq('branch_id', branchId),
+          .eq('company_id', companyId).in('branch_id', reportBranchIds),
 
         supabase.from('purchases').select('*')
-          .eq('company_id', companyId).eq('branch_id', branchId)
+          .eq('company_id', companyId).in('branch_id', reportBranchIds)
           .gte('purchase_date', start).lte('purchase_date', end)
           .order('purchase_date', { ascending: false }),
 
         supabase.from('expenses').select('*')
-          .eq('company_id', companyId).eq('branch_id', branchId)
+          .eq('company_id', companyId).in('branch_id', reportBranchIds)
           .gte('expense_date', start).lte('expense_date', end)
           .order('expense_date', { ascending: false }),
 
         supabase.from('branch_inventory').select('*, products(product_name, sku, purchase_price)')
-          .eq('company_id', companyId).eq('branch_id', branchId),
+          .eq('company_id', companyId).in('branch_id', reportBranchIds),
 
         supabase.from('customers').select('id, full_name, phone, opening_balance')
           .eq('company_id', companyId),
@@ -534,17 +545,17 @@ export default function ReportsManager({ companyId, branchId, currency }: Props)
           .eq('company_id', companyId),
 
         supabase.from('wholesale_quotes').select('*')
-          .eq('company_id', companyId).eq('branch_id', branchId)
+          .eq('company_id', companyId).in('branch_id', reportBranchIds)
           .gte('quote_date', from).lte('quote_date', to)
           .order('quote_date', { ascending: false }),
 
         supabase.from('wholesale_sales_orders').select('*')
-          .eq('company_id', companyId).eq('branch_id', branchId)
+          .eq('company_id', companyId).in('branch_id', reportBranchIds)
           .gte('order_date', from).lte('order_date', to)
           .order('order_date', { ascending: false }),
 
         supabase.from('payments').select('*')
-          .eq('company_id', companyId).eq('branch_id', branchId)
+          .eq('company_id', companyId).in('branch_id', reportBranchIds)
           .gte('payment_date', start).lte('payment_date', end)
           .order('payment_date', { ascending: false }),
       ]);
@@ -576,7 +587,7 @@ export default function ReportsManager({ companyId, branchId, currency }: Props)
 
   useEffect(() => {
     loadReports();
-  }, [companyId, branchId, from, to]);
+  }, [companyId, branchId, canViewAll, from, to]);
 
   const validSales = sales.filter(s =>
     !['cancelled', 'void', 'draft'].includes(String(s.status || '').toLowerCase())
