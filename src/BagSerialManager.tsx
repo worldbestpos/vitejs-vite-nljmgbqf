@@ -7,6 +7,7 @@ type Warehouse = { id: string; warehouse_name: string; branch_id: string };
 type BagUnit = { id: string; product_id: string; serial_code: string; location_type: 'warehouse'|'branch'; warehouse_id: string|null; branch_id: string|null; status: string; sale_id: string|null; created_at: string };
 type Sale = { id: string; bill_number: string; sale_date: string };
 type ServiceEvent = {id:string;event_type:string;issue_category:string|null;description:string|null;service_provider:string|null;repair_cost:number;warranty_until:string|null;event_date:string};
+type ReturnEvent = {id:string;return_reason:string;item_condition:string;restocked:boolean;refund_amount:number;refund_status:string;created_at:string};
 type Props = { companyId: string; branchId: string };
 
 const code39: Record<string,string> = {
@@ -46,6 +47,12 @@ export default function BagSerialManager({companyId,branchId}:Props) {
  const [destinationId,setDestinationId]=useState('');
  const [saleId,setSaleId]=useState('');
  const [serviceEvents,setServiceEvents]=useState<ServiceEvent[]>([]);
+ const [returnEvents,setReturnEvents]=useState<ReturnEvent[]>([]);
+ const [returnReason,setReturnReason]=useState('');
+ const [restockReturned,setRestockReturned]=useState(true);
+ const [refundAmount,setRefundAmount]=useState('0');
+ const [refundStatus,setRefundStatus]=useState('not_refunded');
+ const [refundMethod,setRefundMethod]=useState('cash');
  const [issueCategory,setIssueCategory]=useState('Stitching / zip');
  const [serviceDescription,setServiceDescription]=useState('');
  const [serviceProvider,setServiceProvider]=useState('');
@@ -84,6 +91,18 @@ export default function BagSerialManager({companyId,branchId}:Props) {
  }
  useEffect(()=>{void load();},[companyId,branchId]);
  useEffect(()=>{let active=true;async function fetchEvents(){if(!selectedId){setServiceEvents([]);return;}const {data,error}=await supabase.from('bag_unit_service_events').select('id,event_type,issue_category,description,service_provider,repair_cost,warranty_until,event_date').eq('company_id',companyId).eq('bag_unit_id',selectedId).order('event_date',{ascending:false});if(active){if(error)setError(error.message);setServiceEvents((data||[]) as ServiceEvent[]);}}void fetchEvents();return()=>{active=false;};},[companyId,selectedId]);
+ useEffect(()=>{let active=true;async function fetchReturns(){if(!selectedId){setReturnEvents([]);return;}const {data,error}=await supabase.from('bag_unit_returns').select('id,return_reason,item_condition,restocked,refund_amount,refund_status,created_at').eq('company_id',companyId).eq('bag_unit_id',selectedId).order('created_at',{ascending:false});if(active){if(error&& !/permission|policy/i.test(error.message))setError(error.message);setReturnEvents((data||[]) as ReturnEvent[]);}}void fetchReturns();return()=>{active=false;};},[companyId,selectedId]);
+ async function processReturn(){
+  if(!selected||!selected.sale_id)return;setSaving(true);setError('');setMessage('');
+  try{const amount=Number(refundAmount||0);const status=amount<=0?'not_refunded':refundStatus;
+   const {data,error}=await supabase.rpc('pos_return_bag_unit',{p_company_id:companyId,p_unit_id:selected.id,p_sale_id:selected.sale_id,p_return_reason:returnReason,p_restock:restockReturned,p_refund_amount:amount,p_refund_status:status,p_refund_method:refundMethod});
+   if(error)throw error;
+   setMessage('Return saved for '+selected.serial_code+'. '+(data.restocked?'Returned to sellable stock.':'Recorded as damaged and excluded from sellable stock.'));
+   setReturnReason('');setRefundAmount('0');await load();
+   const {data:history}=await supabase.from('bag_unit_returns').select('id,return_reason,item_condition,restocked,refund_amount,refund_status,created_at').eq('company_id',companyId).eq('bag_unit_id',selected.id).order('created_at',{ascending:false});setReturnEvents((history||[]) as ReturnEvent[]);
+  }catch(e){setError(e instanceof Error?e.message:'Could not process customer return.');}finally{setSaving(false);}
+ }
+
  async function recordService(eventType:'damage_reported'|'repair_started'|'repair_completed'|'write_off'){
   if(!selected)return;setSaving(true);setError('');setMessage('');
   try{const {data,error}=await supabase.rpc('pos_record_bag_service_event',{p_company_id:companyId,p_unit_id:selected.id,p_event_type:eventType,p_issue_category:issueCategory||null,p_description:serviceDescription||null,p_service_provider:serviceProvider||null,p_repair_cost:Number(repairCost||0),p_warranty_until:warrantyUntil||null});if(error)throw error;setMessage('Service record saved. '+selected.serial_code+' status: '+data.new_status+'.');setServiceDescription('');await load();const {data:history}=await supabase.from('bag_unit_service_events').select('id,event_type,issue_category,description,service_provider,repair_cost,warranty_until,event_date').eq('company_id',companyId).eq('bag_unit_id',selected.id).order('event_date',{ascending:false});setServiceEvents((history||[]) as ServiceEvent[]);}catch(e){setError(e instanceof Error?e.message:'Could not save service record.');}finally{setSaving(false);}
@@ -182,9 +201,26 @@ export default function BagSerialManager({companyId,branchId}:Props) {
     </div>
    </section>
   </div>
+  {selected&&selected.status==='sold'&&<section style={base}>
+   <h3 style={{marginTop:0}}>Customer return — {selected.serial_code}</h3>
+   <p style={{fontSize:12,color:'#a9c7b5'}}>This bag is linked to its original bill. Processing a return updates the shop stock, return history and refund ledger together.</p>
+   <label style={{display:'block',fontSize:12}}>Return reason</label>
+   <textarea rows={2} value={returnReason} onChange={e=>setReturnReason(e.target.value)} style={{...field,marginTop:5}} placeholder="Why is the customer returning this bag?"/>
+   <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(170px,1fr))',gap:8,marginTop:9}}>
+    <div><label style={{fontSize:12}}>Bag condition</label><select value={restockReturned?'resellable':'damaged'} onChange={e=>setRestockReturned(e.target.value==='resellable')} style={field}><option value="resellable">Good — return to shop stock</option><option value="damaged">Damaged — send for repair</option></select></div>
+    <div><label style={{fontSize:12}}>Refund amount</label><input type="number" min="0" step="0.01" value={refundAmount} onChange={e=>setRefundAmount(e.target.value)} style={field}/></div>
+    <div><label style={{fontSize:12}}>Refund status</label><select value={refundStatus} onChange={e=>setRefundStatus(e.target.value)} style={field}><option value="not_refunded">Not refunded</option><option value="pending">Refund pending</option><option value="refunded">Refund paid now</option><option value="store_credit">Store credit</option></select></div>
+    <div><label style={{fontSize:12}}>Refund method</label><select value={refundMethod} onChange={e=>setRefundMethod(e.target.value)} style={field}>{['cash','bank','card','wallet','cheque','other'].map(x=><option key={x} value={x}>{x}</option>)}</select></div>
+   </div>
+   <button disabled={saving||!returnReason.trim()||Number(refundAmount||0)<0} onClick={()=>void processReturn()} style={{...button,marginTop:10,background:'#9a6424'}}>{saving?'Saving return…':'Confirm customer return'}</button>
+  </section>}
+  {selected&&returnEvents.length>0&&<section style={base}>
+   <h3 style={{marginTop:0}}>Return history — {selected.serial_code}</h3>
+   {returnEvents.map(ev=><div key={ev.id} style={{padding:'8px 0',borderTop:'1px solid #315641',fontSize:12}}><b>{ev.item_condition==='resellable'?'Restocked':'Damaged return'}</b> · {new Date(ev.created_at).toLocaleString()}<div>{ev.return_reason} · Refund {Number(ev.refund_amount).toLocaleString()} · {ev.refund_status.replace(/_/g,' ')}</div></div>)}
+  </section>}
   {selected&&<section style={base}>
    <h3 style={{marginTop:0}}>Damage, repair & warranty — {selected.serial_code}</h3>
-   <p style={{fontSize:12,color:'#a9c7b5'}}>Every action is saved in the bag’s service history. A repair record does not alter stock quantities or the sales bill.</p>
+   <p style={{fontSize:12,color:'#a9c7b5'}}>Every action is recorded. Damage removes the bag from sellable stock; completing a repair adds it back. Write-offs remain excluded from stock.</p>
    <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(170px,1fr))',gap:8}}>
     <div><label style={{fontSize:12}}>Issue type</label><select value={issueCategory} onChange={e=>setIssueCategory(e.target.value)} style={field}>{['Stitching / zip','Handle / strap','Fabric / material','Color / finish','Customer return','Other'].map(x=><option key={x}>{x}</option>)}</select></div>
     <div><label style={{fontSize:12}}>Repair cost</label><input type="number" min="0" step="0.01" value={repairCost} onChange={e=>setRepairCost(e.target.value)} style={field}/></div>
