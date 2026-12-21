@@ -16,7 +16,7 @@ type Props = {
   companyId: string;
   branchId: string;
   branchName: string;
-  isOwner: boolean;
+  canManage: boolean;
 };
 
 const panel: CSSProperties = { background: 'var(--panel, #fff)', border: '1px solid var(--border, #e5e7eb)', borderRadius: 16, padding: 18 };
@@ -38,7 +38,7 @@ function hoursBetween(start: string | null, end: string | null) {
   return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
 }
 
-export default function StaffAttendanceManager({ companyId, branchId, branchName, isOwner }: Props) {
+export default function StaffAttendanceManager({ companyId, branchId, branchName, canManage }: Props) {
   const [userId, setUserId] = useState('');
   const [todayRow, setTodayRow] = useState<AttendanceRow | null>(null);
   const [rows, setRows] = useState<AttendanceRow[]>([]);
@@ -66,7 +66,7 @@ export default function StaffAttendanceManager({ companyId, branchId, branchName
 
       let query = supabase.from('staff_attendance').select('*').eq('company_id', companyId)
         .gte('work_date', fromDate).lte('work_date', toDate).order('work_date', { ascending: false });
-      if (!isOwner) query = query.eq('staff_user_id', auth.user.id);
+      if (!canManage) query = query.eq('staff_user_id', auth.user.id);
       const { data, error: listError } = await query.limit(500);
       if (listError) throw listError;
       const list = (data || []) as AttendanceRow[];
@@ -89,7 +89,7 @@ export default function StaffAttendanceManager({ companyId, branchId, branchName
       } else setBranches({});
     } catch (err: any) { setError(err.message || 'Could not load attendance.'); }
     finally { setLoading(false); }
-  }, [companyId, fromDate, toDate, isOwner]);
+  }, [companyId, fromDate, toDate, canManage]);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -128,9 +128,9 @@ export default function StaffAttendanceManager({ companyId, branchId, branchName
   return <div style={{ display: 'grid', gap: 18, color: 'var(--text, #172033)' }}>
     <section style={{ ...panel, background: 'linear-gradient(135deg, #0d2118, #174b31)', color: '#f3fff7', borderColor: '#286b45' }}>
       <div style={{ fontSize: 12, letterSpacing: 1.5, color: '#9ed6b2', fontWeight: 800 }}>LADYBUG • ATTENDANCE</div>
-      <h2 style={{ margin: '8px 0' }}>{isOwner ? 'Staff attendance' : 'My attendance'}</h2>
-      <p style={{ margin: '0 0 16px', color: '#c2dfcd', fontSize: 13 }}>{isOwner ? 'Monitor daily attendance and working hours across your shops.' : `Record your working time at ${branchName}.`}</p>
-      {!isOwner && <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+      <h2 style={{ margin: '8px 0' }}>{canManage ? 'Staff attendance' : 'My attendance'}</h2>
+      <p style={{ margin: '0 0 16px', color: '#c2dfcd', fontSize: 13 }}>{canManage ? 'Monitor daily attendance and working hours across your shops.' : `Record your working time at ${branchName}.`}</p>
+      {!canManage && <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
         <div style={{ flex: 1, minWidth: 170 }}>
           <div style={{ fontSize: 12, color: '#a9d5b8' }}>TODAY • {localDate()}</div>
           <strong style={{ fontSize: 19 }}>{todayRow?.check_out_at ? 'Shift completed' : todayRow?.check_in_at ? 'You are checked in' : 'Not checked in yet'}</strong>
@@ -140,7 +140,7 @@ export default function StaffAttendanceManager({ companyId, branchId, branchName
           : !todayRow.check_out_at ? <button style={{ ...button, background: '#d97706' }} disabled={busy} onClick={() => void clockOut()}>{busy ? 'Saving…' : 'Clock out'}</button>
           : <span style={{ color: '#b7e6c6', fontWeight: 700 }}>✓ Completed</span>}
       </div>}
-      {isOwner && <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginTop: 8 }}>
+      {canManage && <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginTop: 8 }}>
         <div><div style={{ fontSize: 12, color: '#a9d5b8' }}>RECORDS</div><strong style={{ fontSize: 22 }}>{rows.length}</strong></div>
         <div><div style={{ fontSize: 12, color: '#a9d5b8' }}>OPEN SHIFTS</div><strong style={{ fontSize: 22 }}>{openCount}</strong></div>
         <div><div style={{ fontSize: 12, color: '#a9d5b8' }}>COMPLETED HOURS</div><strong style={{ fontSize: 22 }}>{Math.floor(totalMinutes / 60)}h {Math.round(totalMinutes % 60)}m</strong></div>
@@ -160,13 +160,13 @@ export default function StaffAttendanceManager({ companyId, branchId, branchName
       </div>
       {loading ? <p style={muted}>Loading attendance…</p> : <div style={{ overflowX: 'auto' }}>
         <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
-          <thead><tr>{(isOwner ? ['Date','Shop','Staff member','Check in','Check out','Hours'] : ['Date','Check in','Check out','Hours']).map(item => <th key={item} style={tableCell}>{item}</th>)}</tr></thead>
+          <thead><tr>{(canManage ? ['Date','Shop','Staff member','Check in','Check out','Hours'] : ['Date','Check in','Check out','Hours']).map(item => <th key={item} style={tableCell}>{item}</th>)}</tr></thead>
           <tbody>{rows.map(row => <tr key={row.id}>
             <td style={tableCell}>{row.work_date}</td>
-            {isOwner && <><td style={tableCell}>{branches[row.branch_id] || '—'}</td><td style={tableCell}>{names[row.staff_user_id] || 'Staff member'}</td></>}
+            {canManage && <><td style={tableCell}>{branches[row.branch_id] || '—'}</td><td style={tableCell}>{names[row.staff_user_id] || 'Staff member'}</td></>}
             <td style={tableCell}>{stamp(row.check_in_at)}</td><td style={tableCell}>{stamp(row.check_out_at)}</td><td style={tableCell}>{hoursBetween(row.check_in_at,row.check_out_at)}</td>
           </tr>)}
-          {!rows.length && <tr><td style={tableCell} colSpan={isOwner ? 6 : 4}>No attendance records for this period.</td></tr>}</tbody>
+          {!rows.length && <tr><td style={tableCell} colSpan={canManage ? 6 : 4}>No attendance records for this period.</td></tr>}</tbody>
         </table>
       </div>}
     </section>
