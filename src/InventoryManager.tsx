@@ -65,6 +65,7 @@ export default function InventoryManager({
 
   const [productId, setProductId] = useState('');
   const [movementType, setMovementType] = useState('opening');
+  const [damageReason, setDamageReason] = useState('damaged');
   const [quantity, setQuantity] = useState('');
   const [unitCost, setUnitCost] = useState('');
   const [notes, setNotes] = useState('');
@@ -212,6 +213,15 @@ export default function InventoryManager({
         ? -amount
         : amount;
 
+    if (movementType === 'damage' && !damageReason) {
+      setError(tr('Please select a damage or loss reason.', 'क्षति वा हराउनुको कारण छान्नुहोस्।'));
+      return;
+    }
+
+    const movementNotes = movementType === 'damage'
+      ? `[${damageReason === 'broken' ? 'BROKEN' : damageReason === 'damaged' ? 'DAMAGED' : damageReason === 'missing' ? 'MISSING' : 'OTHER'}] ${notes.trim()}`.trim()
+      : notes.trim();
+
     const rpcMovementType =
       movementType === 'reduce' ? 'adjustment' : movementType;
 
@@ -224,7 +234,7 @@ export default function InventoryManager({
       p_quantity_delta: delta,
       p_movement_type: rpcMovementType,
       p_unit_cost: cost,
-      p_notes: notes.trim() || null,
+      p_notes: movementNotes || null,
     });
 
     setSaving(false);
@@ -239,6 +249,7 @@ export default function InventoryManager({
     );
     setQuantity('');
     setNotes('');
+    setDamageReason('damaged');
 
     await loadData();
   }
@@ -505,6 +516,18 @@ export default function InventoryManager({
               </option>
             </select>
           </label>
+
+          {movementType === 'damage' && (
+            <label style={label}>
+              {tr('Damage / loss reason', 'क्षति / हराउनुको कारण')}
+              <select style={input} value={damageReason} onChange={(e) => setDamageReason(e.target.value)} required>
+                <option value="broken">{tr('Broken', 'भाँचिएको')}</option>
+                <option value="damaged">{tr('Damaged', 'बिग्रिएको')}</option>
+                <option value="missing">{tr('Missing / lost', 'हराएको')}</option>
+                <option value="other">{tr('Other', 'अन्य')}</option>
+              </select>
+            </label>
+          )}
 
           <label style={label}>
             {tr('Quantity', 'परिमाण')}
