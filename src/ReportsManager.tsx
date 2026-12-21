@@ -508,7 +508,7 @@ export default function ReportsManager({ companyId, branchId, currency, canViewA
       if (canViewAll) {
         const { data: activeBranches, error: branchesError } = await supabase
           .from('branches')
-          .select('id')
+          .select('id, branch_name')
           .eq('company_id', companyId)
           .eq('is_active', true);
         if (branchesError) throw branchesError;
