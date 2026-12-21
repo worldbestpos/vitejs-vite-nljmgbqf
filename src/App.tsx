@@ -680,7 +680,7 @@ useEffect(() => {
               currency={workspace.currency}
             />
           ) : page === 'Bag Barcodes' ? (
-            <BagSerialManager companyId={workspace.companyId} branchId={workspace.branchId} />
+            <BagSerialManager companyId={workspace.companyId} branchId={workspace.branchId} canProcessReturns={workspace.role==='owner'||(workspace.permissions.includes('sales.manage')&&workspace.permissions.includes('inventory.manage'))} />
           ) : page === 'Sales' ? (
             <SalesManager
               companyId={workspace.companyId}
