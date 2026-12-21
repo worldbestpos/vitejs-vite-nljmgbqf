@@ -91,4 +91,25 @@ end $$;
 revoke all on function public.ladybug_create_salary_due_notice() from public,anon;
 grant execute on function public.ladybug_create_salary_due_notice() to authenticated;
 
+
+create table if not exists public.staff_expense_claims(
+ id uuid primary key default gen_random_uuid(), company_id uuid not null references public.companies(id) on delete cascade,
+ branch_id uuid not null, submitted_by uuid not null references auth.users(id) on delete cascade,
+ expense_date date not null default current_date, reason text not null, description text,
+ amount numeric(14,2) not null check(amount>0), status text not null default 'pending' check(status in ('pending','approved','rejected')),
+ reviewed_by uuid references auth.users(id) on delete set null, reviewed_at timestamptz, review_note text,
+ created_at timestamptz not null default now(),
+ constraint staff_expense_claims_branch_company_fk foreign key(branch_id,company_id) references public.branches(id,company_id) on delete cascade
+);
+alter table public.staff_expense_claims enable row level security;
+drop policy if exists staff_expense_claims_read on public.staff_expense_claims;
+create policy staff_expense_claims_read on public.staff_expense_claims for select to authenticated using(submitted_by=(select auth.uid()) or (select public.is_company_owner(company_id)) or (select public.has_company_permission(company_id,'expenses.manage')));
+drop policy if exists staff_expense_claims_submit on public.staff_expense_claims;
+create policy staff_expense_claims_submit on public.staff_expense_claims for insert to authenticated with check(submitted_by=(select auth.uid()) and ((select public.is_company_owner(company_id)) or (select public.has_company_permission(company_id,'expenses.submit'))));
+drop policy if exists staff_expense_claims_review on public.staff_expense_claims;
+create policy staff_expense_claims_review on public.staff_expense_claims for update to authenticated using((select public.is_company_owner(company_id)) or (select public.has_company_permission(company_id,'expenses.manage'))) with check((select public.is_company_owner(company_id)) or (select public.has_company_permission(company_id,'expenses.manage')));
+grant select,insert,update on public.staff_expense_claims to authenticated;
+create index if not exists staff_expense_claims_company_date_idx on public.staff_expense_claims(company_id,expense_date desc);
+create index if not exists staff_expense_claims_submitter_idx on public.staff_expense_claims(submitted_by,expense_date desc);
+
 alter publication supabase_realtime add table public.staff_notifications;
