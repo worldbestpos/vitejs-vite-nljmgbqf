@@ -178,6 +178,14 @@ export default function InventoryManager({
     setUnitCost(selected ? String(selected.purchase_price || 0) : '');
   }
 
+  async function getRecorderLabel() {
+    const { data } = await supabase.auth.getUser();
+    const user = data.user;
+    if (!user) return 'Unknown user';
+    const { data: profile } = await supabase.from('profiles').select('full_name').eq('id', user.id).maybeSingle();
+    return profile?.full_name?.trim() || user.email || `User ${user.id.slice(0, 8)}`;
+  }
+
   async function handleStockSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setError('');
@@ -222,6 +230,9 @@ export default function InventoryManager({
       ? `[${damageReason === 'broken' ? 'BROKEN' : damageReason === 'damaged' ? 'DAMAGED' : damageReason === 'missing' ? 'MISSING' : 'OTHER'}] ${notes.trim()}`.trim()
       : notes.trim();
 
+    const recorder = await getRecorderLabel();
+    const attributedNotes = [movementNotes, `Recorded by: ${recorder}`].filter(Boolean).join(' · ');
+
     const rpcMovementType =
       movementType === 'reduce' ? 'adjustment' : movementType;
 
@@ -234,7 +245,7 @@ export default function InventoryManager({
       p_quantity_delta: delta,
       p_movement_type: rpcMovementType,
       p_unit_cost: cost,
-      p_notes: movementNotes || null,
+      p_notes: attributedNotes,
     });
 
     setSaving(false);
@@ -268,6 +279,8 @@ export default function InventoryManager({
       setError(tr('Transfer quantity exceeds available stock at this location.', 'स्थानमा उपलब्ध स्टकभन्दा बढी परिमाण सार्न मिल्दैन।'));
       return;
     }
+    const recorder = await getRecorderLabel();
+    const attributedTransferNotes = [transferNotes.trim(), `Recorded by: ${recorder}`].filter(Boolean).join(' · ');
     setTransferring(true);
     const { error: transferError } = await supabase.rpc('pos_transfer_stock', {
       p_company_id: companyId,
@@ -275,7 +288,7 @@ export default function InventoryManager({
       p_destination_branch_id: destinationBranchId,
       p_product_id: transferProductId,
       p_quantity: amount,
-      p_notes: transferNotes.trim() || null,
+      p_notes: attributedTransferNotes,
     });
     setTransferring(false);
     if (transferError) { setError(transferError.message); return; }
