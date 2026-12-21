@@ -46,6 +46,8 @@ const PERMISSIONS = [
   ['audit.view', 'View activity logs'],
   ['audit.manage', 'Manage activity logs'],
   ['reports.view', 'View reports'],
+  ['staff.finance.view', 'View staff salary and earnings records'],
+  ['staff.finance.manage', 'Manage staff salary, bonuses and advances'],
 ] as const;
 
 const emptyShopForm = {
