@@ -94,7 +94,7 @@ returns trigger language plpgsql security definer set search_path=public as $$
 declare v_company uuid; v_branch uuid; v_title text; v_message text; v_owner record;
 begin
  v_company:=new.company_id;
- if v_company is null then return new; end if;
+ if v_company is null or not exists(select 1 from public.companies c where c.id=v_company and c.company_name='LADYBUG Bags Store') then return new; end if;
  if tg_table_name='sales' then
   v_title:='New sale recorded'; v_message:='Sale '||coalesce(new.bill_number,'')||' · '||coalesce(new.total_amount::text,'0');
  elsif tg_table_name='expenses' then
