@@ -16,7 +16,7 @@ import WholesaleOrders from './WholesaleOrders';
 import PlatformOwnerDashboard from './PlatformOwnerDashboard';
 import ShopProfileSettings from './ShopProfileSettings';
 import ShopStaffManager from './ShopStaffManager';
-import StaffEarningsManager from './StaffEarningsManager';
+import StaffEarningsManager, { StaffNotificationBell } from './StaffEarningsManager';
 import StaffAttendanceManager from './StaffAttendanceManager';
 import OwnerControlCenter, { OwnerNotificationBell } from './OwnerControlCenter';
 import { supabase } from './supabase';
@@ -610,6 +610,7 @@ useEffect(() => {
 
           <div className="drg-topbar-right">
           {workspace.role === 'owner' && workspace.companyName === 'LADYBUG Bags Store' && <OwnerNotificationBell companyId={workspace.companyId} ownerId={currentUserId} />}
+          {workspace.role !== 'owner' && workspace.companyName === 'LADYBUG Bags Store' && !workspace.permissions.includes('staff.finance.manage') && <StaffNotificationBell companyId={workspace.companyId} staffId={currentUserId} />}
           <select
   className="drg-layout-select"
   value={layoutMode}
