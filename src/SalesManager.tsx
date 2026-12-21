@@ -893,7 +893,7 @@ export default function SalesManager({ companyId, branchId, currency }: Props) {
                   {tr('Print Receipt', 'रसिद प्रिन्ट गर्नुहोस्')}
                 </button>
               </div>
-              {pendingSerialSale?.id===lastBill.sale_id && <div style={{marginTop:14,paddingTop:12,borderTop:'1px solid #e5e8ed'}}>
+              {pendingSerialSale && pendingSerialSale.id===lastBill.sale_id && <div style={{marginTop:14,paddingTop:12,borderTop:'1px solid #e5e8ed'}}>
                 <b>Scan bag serials for this bill (optional)</b>
                 <div style={styles.muted}>Scan each physical bag barcode below. This links the bag to the completed sale without changing the bill total.</div>
                 <div style={{display:'flex',gap:8,marginTop:10,flexWrap:'wrap'}}>
