@@ -617,7 +617,7 @@ export default function ReportsManager({ companyId, branchId, currency, canViewA
     const branchStock = inventory.filter(item => item.branch_id === branch.id);
     const stockUnits = branchStock.reduce((sum, item) => sum + Number(item.quantity_on_hand || 0), 0);
     const stockValue = branchStock.reduce((sum, item) => sum + Number(item.quantity_on_hand || 0) * Number(item.average_cost || 0), 0);
-    const profit = revenue - cost - branchExpenses;
+    const profit = revenue - cost - branchExpenses - damagedValue;
     return { ...branch, sales: branchSales.reduce((sum, sale) => sum + Number(sale.total_amount || 0), 0), purchases: branchPurchases, expenses: branchExpenses, profit, loss: Math.max(0, -profit), damagedUnits, damagedValue, stockUnits, stockValue };
   }), [reportBranches, validSales, saleItems, expenses, purchases, inventory, stockLossMovements]);
 
@@ -683,7 +683,8 @@ export default function ReportsManager({ companyId, branchId, currency, canViewA
   );
 
   const grossProfit = netSalesRevenue - costOfGoods;
-  const estimatedNetProfit = grossProfit - totalExpenses;
+  const totalStockLoss = stockLossMovements.reduce((sum, item) => sum + Math.abs(Number(item.quantity_delta || 0)) * Number(item.unit_cost || 0), 0);
+  const estimatedNetProfit = grossProfit - totalExpenses - totalStockLoss;
   const totalProfit = Math.max(0, estimatedNetProfit);
   const totalLoss = Math.max(0, -estimatedNetProfit);
 
@@ -1263,7 +1264,7 @@ export default function ReportsManager({ companyId, branchId, currency, canViewA
                       </tbody>
                     </table>
                   </div>
-                  <small style={{ display: 'block', marginTop: 10, color: '#8490a3' }}>{tr('Profit/loss is an estimate: net sales revenue less recorded item cost and expenses. Damage/loss stock is shown separately at recorded unit cost; purchases are not subtracted again.', 'नाफा/घाटा अनुमानित हो: खुद बिक्री रकमबाट सामानको रेकर्ड लागत र खर्च घटाइएको हो। खरिद छुट्टै देखाइएको छ र फेरि घटाइएको छैन।')}</small>
+                  <small style={{ display: 'block', marginTop: 10, color: '#8490a3' }}>{tr('Profit/loss is an estimate: net sales revenue less recorded item cost, expenses and damaged/lost stock at recorded unit cost. Purchases are shown separately and are not subtracted again.', 'नाफा/घाटा अनुमानित हो: खुद बिक्री रकमबाट सामानको रेकर्ड लागत र खर्च घटाइएको हो। खरिद छुट्टै देखाइएको छ र फेरि घटाइएको छैन।')}</small>
                 </section>
               )}
 
