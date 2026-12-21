@@ -39,24 +39,25 @@ export default function OwnerControlCenter({companyId,currency,ownerId}:{company
  const load=useCallback(async()=>{
   setLoading(true);setError('');
   try{
-   const [{data:bs,error:be},{data:bi,error:bie},{data:wi,error:wie},{data:ss,error:se},{data:si,error:sie},{data:ex,error:ee},{data:members,error:me},{data:ac,error:ae},{data:fe,error:fee},{data:rr,error:re},{data:nn,error:ne}] = await Promise.all([
+   const [{data:bs,error:be},{data:bi,error:bie},{data:wi,error:wie},{data:ss,error:se},{data:si,error:sie},{data:ex,error:ee},{data:sm,error:sme},{data:members,error:me},{data:ac,error:ae},{data:fe,error:fee},{data:rr,error:re},{data:nn,error:ne}] = await Promise.all([
     supabase.from('branches').select('id,branch_name,address,is_head_office').eq('company_id',companyId).eq('is_active',true).order('branch_name'),
     supabase.from('branch_inventory').select('branch_id,quantity_on_hand,average_cost,reorder_level').eq('company_id',companyId),
     supabase.from('warehouse_inventory').select('quantity_on_hand,average_cost').eq('company_id',companyId),
     supabase.from('sales').select('branch_id,total_amount,status').eq('company_id',companyId),
     supabase.from('sale_items').select('branch_id,quantity,unit_cost,line_total').eq('company_id',companyId),
     supabase.from('expenses').select('branch_id,amount,description').eq('company_id',companyId),
+    supabase.from('stock_movements').select('branch_id,movement_type,quantity_delta,unit_cost').eq('company_id',companyId),
     supabase.from('company_members').select('user_id,role').eq('company_id',companyId).eq('is_active',true),
     supabase.from('owner_finance_accounts').select('id,account_name,account_holder,bank_name,account_type,currency,opening_balance').eq('company_id',companyId).eq('owner_id',ownerId).eq('is_active',true).order('created_at'),
     supabase.from('owner_finance_entries').select('id,account_id,related_account_id,entry_type,category,amount,currency,transaction_date,person_name,due_date,status,description,payment_method,reference_number').eq('company_id',companyId).eq('owner_id',ownerId).order('transaction_date',{ascending:false}).limit(500),
     supabase.from('owner_payment_reminders').select('id,reminder_type,title,person_name,amount,currency,due_date,is_done,notes').eq('company_id',companyId).eq('owner_id',ownerId).order('due_date'),
     supabase.from('owner_notifications').select('id,title,message,notification_type,is_read,created_at').eq('company_id',companyId).eq('user_id',ownerId).order('created_at',{ascending:false}).limit(50)
    ]);
-   const failure=[be,bie,wie,se,sie,ee,me,ae,fee,re,ne].find(Boolean);if(failure)throw failure;
+   const failure=[be,bie,wie,se,sie,ee,sme,me,ae,fee,re,ne].find(Boolean);if(failure)throw failure;
    const branchRows=(bs||[]) as Branch[];setBranches(branchRows);setAccounts((ac||[]) as Account[]);setEntries((fe||[]) as Entry[]);setReminders((rr||[]) as Reminder[]);setNotices((nn||[]) as Notice[]);
    const allowed=branchFilter==='all'?branchRows.map(b=>b.id):[branchFilter];
    const stockRows=(bi||[]).filter((r:any)=>allowed.includes(r.branch_id));
-   const warehouseRows=branchFilter==='all'?(wi||[]):[];
+   const headOfficeId=branchRows.find(b=>b.is_head_office)?.id;const warehouseRows=branchFilter==='all'||branchFilter===headOfficeId?(wi||[]):[];
    const units=stockRows.reduce((s:number,r:any)=>s+Number(r.quantity_on_hand||0),0)+warehouseRows.reduce((s:number,r:any)=>s+Number(r.quantity_on_hand||0),0);
    const stockValue=stockRows.reduce((s:number,r:any)=>s+Number(r.quantity_on_hand||0)*Number(r.average_cost||0),0)+warehouseRows.reduce((s:number,r:any)=>s+Number(r.quantity_on_hand||0)*Number(r.average_cost||0),0);
    const sales=(ss||[]).filter((r:any)=>allowed.includes(r.branch_id)&&!['cancelled','void','refunded'].includes(String(r.status||'').toLowerCase()));
@@ -65,8 +66,8 @@ export default function OwnerControlCenter({companyId,currency,ownerId}:{company
    const margin=items.reduce((s:number,r:any)=>s+Number(r.line_total||0)-Number(r.quantity||0)*Number(r.unit_cost||0),0);
    const expenses=(ex||[]).filter((r:any)=>allowed.includes(r.branch_id));
    const expenseTotal=expenses.reduce((s:number,r:any)=>s+Number(r.amount||0),0);
-   const lossTotal=expenses.filter((r:any)=>/damage|break|loss|waste/i.test(String(r.description||''))).reduce((s:number,r:any)=>s+Number(r.amount||0),0);
-   setSummary({units,stockValue,sales:salesTotal,grossMargin:margin,expenses:expenseTotal,profit:margin-expenseTotal,staff:(members||[]).filter((m:any)=>m.role!=='owner').length,shops:branchRows.filter(b=>!b.is_head_office).length,losses:lossTotal});
+   const expenseLoss=expenses.filter((r:any)=>/damage|break|loss|waste/i.test(String(r.description||''))).reduce((s:number,r:any)=>s+Number(r.amount||0),0);const damageLoss=(sm||[]).filter((r:any)=>allowed.includes(r.branch_id)&&r.movement_type==='damage'&&Number(r.quantity_delta)<0).reduce((s:number,r:any)=>s+Math.abs(Number(r.quantity_delta))*Number(r.unit_cost||0),0);const lossTotal=expenseLoss+damageLoss;
+   setSummary({units,stockValue,sales:salesTotal,grossMargin:margin,expenses:expenseTotal,profit:margin-expenseTotal-damageLoss,staff:(members||[]).filter((m:any)=>m.role!=='owner').length,shops:branchRows.filter(b=>!b.is_head_office).length,losses:lossTotal});
    // Create one daily low-stock notice per location/product/day, without duplicating existing alerts.
    const low=(bi||[]).filter((r:any)=>allowed.includes(r.branch_id)&&Number(r.reorder_level)>0&&Number(r.quantity_on_hand)<=Number(r.reorder_level));
    for(const item of low.slice(0,20)){
