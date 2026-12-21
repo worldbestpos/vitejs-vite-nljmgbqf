@@ -54,6 +54,8 @@ export default function WarehouseManager({ companyId, branchId, currency }: Prop
     setProducts((p.data || []) as Product[]);
     setWarehouses((w.data || []) as Warehouse[]);
     setBranches((b.data || []) as Branch[]);
+    setDestination(current => current && current !== branchId ? current : (b.data || []).find((item: Branch) => item.id !== branchId)?.id || '');
+    setSourceBranch(current => current && current !== branchId ? current : (b.data || []).find((item: Branch) => item.id !== branchId)?.id || '');
     setStock((s.data || []) as Stock[]);
     setReceipts((r.data || []) as Receipt[]);
     setWarehouseId(current => current || w.data?.[0]?.id || '');
