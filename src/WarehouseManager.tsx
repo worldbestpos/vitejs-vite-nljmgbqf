@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type FormEvent, type CSSProperties, type 
 import { supabase } from './supabase';
 
 type Product = { id: string; product_name: string; sku: string | null; barcode: string | null; purchase_price: number };
-type BatchRow = { product_id: string; product_label: string; quantity: number; goods_cost_foreign: number; line: number; error?: string };
+type BatchRow = { product_id: string; product_label: string; quantity: number; goods_cost_foreign: number; serial_codes: string[]; line: number; error?: string };
 type Warehouse = { id: string; warehouse_name: string; branch_id: string };
 type Branch = { id: string; branch_name: string };
 type Stock = { id: string; warehouse_id: string; product_id: string; quantity_on_hand: number; quantity_reserved: number; average_cost: number };
@@ -125,15 +125,18 @@ export default function WarehouseManager({ companyId, branchId, currency }: Prop
       const skuIndex=find(['sku','product_sku','barcode','product_barcode']);
       const qtyIndex=find(['quantity','qty']);
       const goodsIndex=find(['goods_cost_foreign','goods_cost','purchase_cost']);
-      if (skuIndex<0 || qtyIndex<0 || goodsIndex<0) throw new Error('Required columns: sku, quantity, goods_cost_foreign.');
+      const serialIndex=find(['serial_codes','bag_serials','unit_barcodes']);
+      if (skuIndex<0 || qtyIndex<0 || goodsIndex<0) throw new Error('Required columns: sku, quantity, goods_cost_foreign. Optional: serial_codes (separate each bag barcode with |).');
       const rows:BatchRow[] = data.slice(1).map((r,i)=>{
         const code=(r[skuIndex]||'').trim();
         const product=products.find(p=>(p.sku||'').toLowerCase()===code.toLowerCase() || (p.barcode||'').toLowerCase()===code.toLowerCase());
         const qty=Number(r[qtyIndex]); const goods=Number(r[goodsIndex]);
-        return {product_id:product?.id||'',product_label:product?.product_name||code,quantity:qty,goods_cost_foreign:goods,line:i+2,error:!product?'SKU/barcode not found':!Number.isFinite(qty)||qty<=0?'Quantity must be greater than zero':!Number.isFinite(goods)||goods<0?'Goods cost must be zero or more':undefined};
+        const serial_codes=serialIndex<0?[]:(r[serialIndex]||'').split('|').map(v=>v.trim().toUpperCase()).filter(Boolean);
+        const serialError=serial_codes.length&&(!Number.isInteger(qty)||serial_codes.length!==qty)?'Serial count must exactly match whole-number quantity':serial_codes.some(v=>v.length>100||!/^[A-Z0-9 .$/+%-]+$/.test(v))?'A serial contains unsupported characters or exceeds 100 characters':new Set(serial_codes).size!==serial_codes.length?'Duplicate serials in this row':undefined;
+        return {product_id:product?.id||'',product_label:product?.product_name||code,quantity:qty,goods_cost_foreign:goods,serial_codes,line:i+2,error:!product?'SKU/barcode not found':!Number.isFinite(qty)||qty<=0?'Quantity must be greater than zero':!Number.isFinite(goods)||goods<0?'Goods cost must be zero or more':serialError};
       });
-      const seen=new Set<string>();
-      for(const r of rows){if(!r.error&&seen.has(r.product_id))r.error='Duplicate product row; combine its quantity and cost.';seen.add(r.product_id);}
+      const seen=new Set<string>();const seenSerials=new Set<string>();
+      for(const r of rows){if(!r.error&&seen.has(r.product_id))r.error='Duplicate product row; combine its quantity and cost.';seen.add(r.product_id);for(const serial of r.serial_codes){if(seenSerials.has(serial))r.error='Serial barcode is duplicated in this shipment.';seenSerials.add(serial);}}
       setBatchRows(rows);setBatchFileName(file.name);
     } catch(err) { setBatchRows([]); setError(err instanceof Error?err.message:'Could not read this CSV.'); }
   }
@@ -146,7 +149,7 @@ export default function WarehouseManager({ companyId, branchId, currency }: Prop
       if(Number(exchangeRate)<=0)throw new Error('Enter a valid exchange rate.');
       const args={
         p_company_id:companyId,p_warehouse_id:warehouseId,
-        p_rows:valid.map(r=>({product_id:r.product_id,quantity:r.quantity,goods_cost_foreign:r.goods_cost_foreign})),
+        p_rows:valid.map(r=>({product_id:r.product_id,quantity:r.quantity,goods_cost_foreign:r.goods_cost_foreign,serial_codes:r.serial_codes})),
         p_supplier_name:batchSupplier||null,p_origin_country:batchOrigin,p_invoice_reference:batchInvoice||null,
         p_purchase_currency:purchaseCurrency,p_exchange_rate:Number(exchangeRate),
         p_freight_cost:Number(batchCosts.freight)||0,p_customs_cost:Number(batchCosts.customs)||0,
@@ -164,7 +167,7 @@ export default function WarehouseManager({ companyId, branchId, currency }: Prop
   }
 
   function downloadBatchTemplate(){
-    const csv='sku,quantity,goods_cost_foreign\nLB-TOTE-001,24,480\nLB-SHOULDER-002,12,360\n';
+    const csv='sku,quantity,goods_cost_foreign,serial_codes\nLB-TOTE-001,2,40,LB-TOTE-001-0001|LB-TOTE-001-0002\nLB-SHOULDER-002,1,30,LB-SHOULDER-002-0001\n';
     const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8;'}));
     const a=document.createElement('a');a.href=url;a.download='ladybug-china-shipment-template.csv';a.click();URL.revokeObjectURL(url);
   }
