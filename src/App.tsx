@@ -514,7 +514,7 @@ useEffect(() => {
             </div>
 
             {menu
-              .filter((item) => item.group === group && canAccessMenuItem(item.name, workspace.role, workspace.permissions))
+              .filter((item) => item.group === group && canAccessMenuItem(item.name, workspace.role, workspace.permissions) && (item.name !== 'Owner Control Center' || workspace.companyName === 'LADYBUG Bags Store'))
               .map((item) => (
                 <button
                   key={item.name}
@@ -609,7 +609,7 @@ useEffect(() => {
           </div>
 
           <div className="drg-topbar-right">
-          {workspace.role === 'owner' && <OwnerNotificationBell companyId={workspace.companyId} ownerId={currentUserId} />}
+          {workspace.role === 'owner' && workspace.companyName === 'LADYBUG Bags Store' && <OwnerNotificationBell companyId={workspace.companyId} ownerId={currentUserId} />}
           <select
   className="drg-layout-select"
   value={layoutMode}
@@ -647,7 +647,7 @@ useEffect(() => {
         </header>
 
         <section className="drg-content">
-          {page === 'Owner Control Center' && workspace.role === 'owner' ? (
+          {page === 'Owner Control Center' && workspace.role === 'owner' && workspace.companyName === 'LADYBUG Bags Store' ? (
             <OwnerControlCenter companyId={workspace.companyId} currency={workspace.currency} ownerId={currentUserId} />
           ) : page === 'Dashboard' ? (
             <Dashboard
