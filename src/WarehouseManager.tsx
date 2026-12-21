@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent, type CSSProperties, type ReactNode } from 'react';
 import { supabase } from './supabase';
 
 type Product = { id: string; product_name: string; sku: string | null; purchase_price: number };
@@ -152,11 +152,11 @@ export default function WarehouseManager({ companyId, branchId, currency }: Prop
   </div>;
 }
 
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
+function Field({ label, children }: { label: string; children: ReactNode }) {
   return <label style={{ display: 'grid', gap: 6, fontSize: 13, fontWeight: 650 }}>{label}{children}</label>;
 }
-const panel: React.CSSProperties = { display: 'grid', gap: 14, padding: 18, borderRadius: 14, border: '1px solid rgba(120,150,135,.28)', background: 'var(--drg-card,rgba(20,35,28,.65))' };
-const grid: React.CSSProperties = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(210px,1fr))', gap: 12 };
+const panel: CSSProperties = { display: 'grid', gap: 14, padding: 18, borderRadius: 14, border: '1px solid rgba(120,150,135,.28)', background: 'var(--drg-card,rgba(20,35,28,.65))' };
+const grid: CSSProperties = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(210px,1fr))', gap: 12 };
 const field: React.CSSProperties = { width: '100%', padding: 11, borderRadius: 8, border: '1px solid #64756a', background: '#101c16', color: '#f0fff5' };
 const primary: React.CSSProperties = { padding: '12px 16px', border: 0, borderRadius: 9, background: '#16834f', color: 'white', fontWeight: 800, cursor: 'pointer' };
 const th: React.CSSProperties = { textAlign: 'left', padding: 10, borderBottom: '1px solid #526358', whiteSpace: 'nowrap' };
