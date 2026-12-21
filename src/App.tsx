@@ -545,7 +545,9 @@ useEffect(() => {
                            ? 'Sales Orders'
                            : item.name === 'Owner Control Center'
                              ? 'Owner Control Center'
-                             : t(item.name.toLowerCase() as TranslationKey)}
+                             : item.name === 'Bag Barcodes'
+                               ? 'Bag Barcodes'
+                               : t(item.name.toLowerCase() as TranslationKey)}
                   </span>
 
                   {page === item.name && (
@@ -605,7 +607,7 @@ useEffect(() => {
               </div>
 
               <h2>
-                {page === 'Shop Profile' || page === 'Staff & Permissions' || page === 'Staff Earnings' || page === 'Attendance' || page === 'Owner Control Center' ? page : t(page.toLowerCase() as TranslationKey)}
+                {page === 'Shop Profile' || page === 'Staff & Permissions' || page === 'Staff Earnings' || page === 'Attendance' || page === 'Owner Control Center' || page === 'Bag Barcodes' ? page : t(page.toLowerCase() as TranslationKey)}
               </h2>
             </div>
           </div>
