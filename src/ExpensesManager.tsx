@@ -483,7 +483,7 @@ export default function ExpensesManager({
         ))}
       </div>
 
-      {canManage && <div style={{
+      {canManage ? (<div style={{
         background: '#fff',
         border: '1px solid #e6e9ef',
         borderRadius: 12,
@@ -683,7 +683,7 @@ export default function ExpensesManager({
             {tr('Categories:', 'खर्च शीर्षकहरू:')} {categories.map((c) => c.name).join(' • ')}
           </div>
         )}
-      </div>}
+      </div>) : null}
 
       <div style={{
         background: '#fff',
