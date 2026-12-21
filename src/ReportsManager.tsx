@@ -18,6 +18,7 @@ type Tab =
   | 'Purchases'
   | 'Expenses'
   | 'Inventory'
+  | 'Stock Loss'
   | 'Outstanding';
 
 type Period = 'Today' | 'Week' | 'Month' | 'Year' | 'Custom';
@@ -881,6 +882,7 @@ export default function ReportsManager({ companyId, branchId, currency, canViewA
     'Purchases',
     'Expenses',
     'Inventory',
+    'Stock Loss',
     'Outstanding',
   ];
 
@@ -893,6 +895,7 @@ export default function ReportsManager({ companyId, branchId, currency, canViewA
       Purchases: ['Purchases', 'खरिद'],
       Expenses: ['Expenses', 'खर्च'],
       Inventory: ['Inventory', 'मौज्दात'],
+      'Stock Loss': ['Stock Loss', 'स्टक नोक्सानी'],
       Outstanding: ['Outstanding', 'बाँकी रकम'],
     };
 
@@ -988,6 +991,16 @@ export default function ReportsManager({ companyId, branchId, currency, canViewA
           Number(i.quantity_on_hand || 0) * Number(i.average_cost || 0),
           i.reorder_level,
         ]),
+      ]);
+    } else if (tab === 'Stock Loss') {
+      downloadCSV('stock-loss-history.csv', [
+        ['Date', 'Location', 'Product', 'SKU', 'Reason', 'Quantity', 'Unit Cost', 'Loss Value', 'Recorded By', 'Notes'],
+        ...stockLossMovements.map(m => {
+          const stock = inventory.find(i => i.product_id === m.product_id && i.branch_id === m.branch_id);
+          const reason = String(m.notes || '').match(/^\\[(BROKEN|DAMAGED|MISSING|OTHER)\\]/i)?.[1] || 'Other';
+          const staff = String(m.notes || '').match(/Recorded by:\\s*([^·]+)/i)?.[1]?.trim() || 'Not recorded';
+          return [m.created_at, reportBranches.find(b => b.id === m.branch_id)?.branch_name || '—', stock?.products?.product_name || 'Unknown product', stock?.products?.sku || '', reason, Math.abs(Number(m.quantity_delta || 0)), Number(m.unit_cost || 0), Math.abs(Number(m.quantity_delta || 0)) * Number(m.unit_cost || 0), staff, m.notes || ''];
+        }),
       ]);
     } else {
       downloadCSV('business-report.csv', [
@@ -2068,6 +2081,50 @@ export default function ReportsManager({ companyId, branchId, currency, canViewA
                         </td>
                       </tr>
                     ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {tab === 'Stock Loss' && (
+            <div style={card}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+                <div>
+                  <h3 style={{ margin: 0 }}>{tr('Stock Loss History', 'स्टक नोक्सानी इतिहास')}</h3>
+                  <p style={{ margin: '6px 0 0', color: '#8490a3', fontSize: 12 }}>
+                    {tr('Broken, damaged and missing stock recorded in the selected date range.', 'छानिएको मितिमा रेकर्ड भएका फुटेका, बिग्रेका र हराएका सामान।')}
+                  </p>
+                </div>
+                <strong style={{ color: '#dc2626' }}>
+                  {money(stockLossMovements.reduce((sum, m) => sum + Math.abs(Number(m.quantity_delta || 0)) * Number(m.unit_cost || 0), 0), currency, language)}
+                </strong>
+              </div>
+              <div style={{ overflowX: 'auto', marginTop: 16 }}>
+                <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 900, fontSize: 13 }}>
+                  <thead><tr>
+                    {['Date', 'Location', 'Product', 'Reason', 'Quantity', 'Loss Value', 'Recorded By'].map(h => <th key={h} style={th}>{tr(h, h === 'Date' ? 'मिति' : h === 'Location' ? 'स्थान' : h === 'Product' ? 'सामान' : h === 'Reason' ? 'कारण' : h === 'Quantity' ? 'परिमाण' : h === 'Loss Value' ? 'नोक्सानी रकम' : 'रेकर्ड गर्ने')}</th>)}
+                  </tr></thead>
+                  <tbody>
+                    {stockLossMovements.length === 0 ? (
+                      <tr><td style={td} colSpan={7}>{tr('No stock losses recorded in this period.', 'यस अवधिमा स्टक नोक्सानी रेकर्ड छैन।')}</td></tr>
+                    ) : stockLossMovements.map(m => {
+                      const stock = inventory.find(i => i.product_id === m.product_id && i.branch_id === m.branch_id);
+                      const reason = String(m.notes || '').match(/^\\[(BROKEN|DAMAGED|MISSING|OTHER)\\]/i)?.[1] || 'Other';
+                      const staff = String(m.notes || '').match(/Recorded by:\\s*([^·]+)/i)?.[1]?.trim() || 'Not recorded';
+                      const branchName = reportBranches.find(b => b.id === m.branch_id)?.branch_name || tr('Current location', 'हालको स्थान');
+                      const qty = Math.abs(Number(m.quantity_delta || 0));
+                      const loss = qty * Number(m.unit_cost || 0);
+                      return <tr key={m.id}>
+                        <td style={td}>{new Date(m.created_at).toLocaleString(dateLocale)}</td>
+                        <td style={td}>{branchName}</td>
+                        <td style={td}>{stock?.products?.product_name || tr('Product', 'सामान')}<div style={{ color: '#8490a3', fontSize: 11 }}>{stock?.products?.sku || ''}</div></td>
+                        <td style={td}><span style={{ padding: '4px 8px', borderRadius: 8, background: reason === 'BROKEN' || reason === 'MISSING' ? '#fee2e2' : '#fff7ed', color: '#b91c1c', fontWeight: 700 }}>{reason.toLowerCase()}</span></td>
+                        <td style={td}>{qty.toLocaleString(dateLocale)}</td>
+                        <td style={td}>{money(loss, currency, language)}</td>
+                        <td style={td}>{staff}</td>
+                      </tr>;
+                    })}
                   </tbody>
                 </table>
               </div>
