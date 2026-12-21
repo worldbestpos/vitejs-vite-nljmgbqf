@@ -6,7 +6,6 @@ type Props = {
   companyId: string;
   branchId: string;
   currency: string;
-  isOwner: boolean;
   canManage: boolean;
 };
 
@@ -58,7 +57,6 @@ export default function ExpensesManager({
   companyId,
   branchId,
   currency,
-  isOwner,
   canManage,
 }: Props) {
   const { language } = useLanguage();
@@ -127,7 +125,7 @@ export default function ExpensesManager({
 
   async function loadClaims() {
     const query = supabase.from('staff_expense_claims').select('*').eq('company_id', companyId).order('created_at', { ascending: false }).limit(250);
-    if (!isOwner) { const { data: auth } = await supabase.auth.getUser(); query.eq('submitted_by', auth.user?.id || ''); }
+    if (!canManage) { const { data: auth } = await supabase.auth.getUser(); query.eq('submitted_by', auth.user?.id || ''); }
     const { data, error: claimError } = await query;
     if (claimError) { setError(claimError.message); return; }
     const rows = data || []; setClaims(rows);
@@ -429,8 +427,8 @@ export default function ExpensesManager({
       )}
 
       <section style={{background:'#fff',border:'1px solid #e6e9ef',borderRadius:12,padding:18,display:'grid',gap:14}}>
-        <div><h3 style={{margin:'0 0 5px'}}>{tr('Staff Expense Claims','कर्मचारी खर्च दाबी')}</h3><p style={{margin:0,color:'#718096',fontSize:13}}>{isOwner?tr('Review staff expenses across your shops. Approval records the claim only; it does not automatically pay it.','सबै पसलका कर्मचारी खर्च समीक्षा गर्नुहोस्। स्वीकृतिले दाबी मात्र रेकर्ड गर्छ, भुक्तानी गर्दैन।'):tr('Submit money you spent for the shop. The owner will review it.','पसलका लागि गरेको खर्च पठाउनुहोस्। मालिकले समीक्षा गर्नुहुनेछ।')}</p></div>
-        {!isOwner&&<form onSubmit={submitClaim} style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(180px,1fr))',gap:12}}>
+        <div><h3 style={{margin:'0 0 5px'}}>{tr('Staff Expense Claims','कर्मचारी खर्च दाबी')}</h3><p style={{margin:0,color:'#718096',fontSize:13}}>{canManage?tr('Review staff expenses across your shops. Approval records the claim only; it does not automatically pay it.','सबै पसलका कर्मचारी खर्च समीक्षा गर्नुहोस्। स्वीकृतिले दाबी मात्र रेकर्ड गर्छ, भुक्तानी गर्दैन।'):tr('Submit money you spent for the shop. The owner or assigned manager will review it.','पसलका लागि गरेको खर्च पठाउनुहोस्। मालिक वा तोकिएको व्यवस्थापकले समीक्षा गर्नुहुनेछ।')}</p></div>
+        {!canManage&&<form onSubmit={submitClaim} style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(180px,1fr))',gap:12}}>
           <label><span style={labelText}>{tr('Expense reason','खर्चको कारण')} *</span><input required value={claimReason} onChange={e=>setClaimReason(e.target.value)} style={inputStyle}/></label>
           <label><span style={labelText}>{tr('Amount','रकम')} ({currency}) *</span><input required type="number" min="0.01" step="0.01" value={claimAmount} onChange={e=>setClaimAmount(e.target.value)} style={inputStyle}/></label>
           <label><span style={labelText}>{tr('Date','मिति')}</span><input type="date" value={claimDate} onChange={e=>setClaimDate(e.target.value)} style={inputStyle}/></label>
@@ -438,7 +436,7 @@ export default function ExpensesManager({
           <div><button type="submit" disabled={claimSaving} style={buttonStyle}>{claimSaving?tr('Submitting…','पठाउँदैछ…'):tr('Submit for Approval','स्वीकृतिका लागि पठाउनुहोस्')}</button></div>
         </form>}
         <div style={{overflowX:'auto'}}><table style={{width:'100%',borderCollapse:'collapse',minWidth:720,fontSize:13}}><thead><tr>{['Date','Shop','Staff','Reason','Amount','Status','Review'].map(h=><th key={h} style={thStyle}>{tr(h,h==='Date'?'मिति':h==='Shop'?'पसल':h==='Staff'?'कर्मचारी':h==='Reason'?'कारण':h==='Amount'?'रकम':h==='Status'?'स्थिति':'समीक्षा')}</th>)}</tr></thead><tbody>
-          {claims.map(claim=><tr key={claim.id}><td style={tdStyle}>{claim.expense_date}</td><td style={tdStyle}>{claimBranches[claim.branch_id]||'—'}</td><td style={tdStyle}>{claimNames[claim.submitted_by]||tr('Staff member','कर्मचारी')}</td><td style={{...tdStyle,whiteSpace:'normal'}}>{claim.reason}{claim.description&&<div style={{color:'#718096',fontSize:11}}>{claim.description}</div>}</td><td style={tdStyle}>{money(Number(claim.amount))}</td><td style={tdStyle}><strong style={{color:claim.status==='approved'?'#15803d':claim.status==='rejected'?'#b42318':'#b7791f'}}>{tr(claim.status,claim.status==='approved'?'स्वीकृत':claim.status==='rejected'?'अस्वीकृत':'बाँकी')}</strong></td><td style={tdStyle}>{isOwner&&claim.status==='pending'?<div style={{display:'flex',gap:6}}><button type="button" style={smallButton} onClick={()=>reviewClaim(claim.id,'approved')}>{tr('Approve','स्वीकृत')}</button><button type="button" style={{...smallButton,color:'#b42318'}} onClick={()=>reviewClaim(claim.id,'rejected')}>{tr('Reject','अस्वीकार')}</button></div>:claim.review_note||'—'}</td></tr>)}
+          {claims.map(claim=><tr key={claim.id}><td style={tdStyle}>{claim.expense_date}</td><td style={tdStyle}>{claimBranches[claim.branch_id]||'—'}</td><td style={tdStyle}>{claimNames[claim.submitted_by]||tr('Staff member','कर्मचारी')}</td><td style={{...tdStyle,whiteSpace:'normal'}}>{claim.reason}{claim.description&&<div style={{color:'#718096',fontSize:11}}>{claim.description}</div>}</td><td style={tdStyle}>{money(Number(claim.amount))}</td><td style={tdStyle}><strong style={{color:claim.status==='approved'?'#15803d':claim.status==='rejected'?'#b42318':'#b7791f'}}>{tr(claim.status,claim.status==='approved'?'स्वीकृत':claim.status==='rejected'?'अस्वीकृत':'बाँकी')}</strong></td><td style={tdStyle}>{canManage&&claim.status==='pending'?<div style={{display:'flex',gap:6}}><button type="button" style={smallButton} onClick={()=>reviewClaim(claim.id,'approved')}>{tr('Approve','स्वीकृत')}</button><button type="button" style={{...smallButton,color:'#b42318'}} onClick={()=>reviewClaim(claim.id,'rejected')}>{tr('Reject','अस्वीकार')}</button></div>:claim.review_note||'—'}</td></tr>)}
           {!claims.length&&<tr><td style={tdStyle} colSpan={7}>{tr('No staff expense claims yet.','कर्मचारी खर्च दाबी छैन।')}</td></tr>}
         </tbody></table></div>
       </section>
