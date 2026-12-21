@@ -9,6 +9,7 @@ const PERMISSIONS = [
   ['suppliers.manage', 'Manage suppliers'], ['expenses.manage', 'Manage expenses'],
   ['credit.manage', 'Manage debit and credit'], ['settings.manage', 'Manage shop settings'],
   ['audit.view', 'View activity logs'], ['audit.manage', 'Manage activity logs'], ['reports.view', 'View reports'],
+  ['staff.finance.view', 'View own salary and earnings'], ['staff.finance.manage', 'Manage staff salary, bonuses and advances'],
 ] as const;
 
 type Branch = { id: string; branch_name: string; branch_code: string };
