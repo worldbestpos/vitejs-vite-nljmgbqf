@@ -58,7 +58,7 @@ export default function OwnerControlCenter({companyId,currency,ownerId}:{company
     supabase.from('owner_notifications').select('id,title,message,notification_type,is_read,created_at').eq('company_id',companyId).eq('user_id',ownerId).order('created_at',{ascending:false}).limit(50)
 ,    supabase.from('bag_units').select('id,location_type,branch_id,warehouse_id,status').eq('company_id',companyId),
     supabase.from('warehouses').select('id,branch_id').eq('company_id',companyId),
-    supabase.from('bag_unit_service_events').select('bag_unit_id,repair_cost').eq('company_id',companyId)
+    supabase.from('bag_unit_service_events').select('bag_unit_id,event_type,repair_cost').eq('company_id',companyId)
     ,supabase.from('bag_unit_returns').select('branch_id,refund_amount,refund_status').eq('company_id',companyId)
     ,supabase.from('warehouse_inventory_movements').select('warehouse_id,movement_type,quantity_delta,unit_cost').eq('company_id',companyId)
    ]);
@@ -74,7 +74,7 @@ export default function OwnerControlCenter({companyId,currency,ownerId}:{company
    const scopedBagIds=new Set(scopedBagUnits.map((u:any)=>u.id));
    const damagedBags=scopedBagUnits.filter((u:any)=>u.status==='damaged'||u.status==='in_repair').length;
    const writeOffBags=scopedBagUnits.filter((u:any)=>u.status==='write_off').length;
-   const repairCosts=(serviceRows||[]).filter((e:any)=>scopedBagIds.has(e.bag_unit_id)).reduce((sum:number,e:any)=>sum+Number(e.repair_cost||0),0);
+   const repairCosts=(serviceRows||[]).filter((e:any)=>scopedBagIds.has(e.bag_unit_id)&&e.event_type==='repair_completed').reduce((sum:number,e:any)=>sum+Number(e.repair_cost||0),0);
    const scopedReturns=(returnRows||[]).filter((r:any)=>branchFilter==='all'||allowed.includes(r.branch_id));
    const returnedBags=scopedReturns.length;
    const refunds=scopedReturns.filter((r:any)=>r.refund_status==='refunded').reduce((sum:number,r:any)=>sum+Number(r.refund_amount||0),0);
