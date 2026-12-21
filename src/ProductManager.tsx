@@ -72,7 +72,7 @@ function parseProductCsv(text: string): ProductImportRow[] {
     const selling = Number(get(r, ['selling_price','sale_price','selling','price']));
     const name = get(r, ['product_name','name','product']);
     const imageUrl = get(r,['image_url','image']);
-    const validImageUrl = !imageUrl || /^https:\/\/\//i.test(imageUrl);
+    const validImageUrl = !imageUrl || /^https:\/\//i.test(imageUrl);
     const issue = !name ? 'Product name is required.' :
       !Number.isFinite(purchase) || purchase < 0 ? 'Purchase price must be zero or more.' :
       !Number.isFinite(selling) || selling < 0 ? 'Selling price must be zero or more.' :
