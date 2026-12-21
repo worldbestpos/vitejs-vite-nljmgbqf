@@ -1,0 +1,163 @@
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { supabase } from './supabase';
+
+type Product = { id: string; product_name: string; sku: string | null; purchase_price: number };
+type Warehouse = { id: string; warehouse_name: string; branch_id: string };
+type Branch = { id: string; branch_name: string };
+type Stock = { id: string; warehouse_id: string; product_id: string; quantity_on_hand: number; quantity_reserved: number; average_cost: number };
+type Receipt = { id: string; product_id: string; warehouse_id: string; supplier_name: string | null; origin_country: string; invoice_reference: string | null; quantity: number; total_landed_cost: number; landed_unit_cost: number; received_at: string };
+
+type Props = { companyId: string; branchId: string; currency: string };
+
+const initialCosts = { goods: '0', freight: '0', customs: '0', clearance: '0', transport: '0', other: '0' };
+
+export default function WarehouseManager({ companyId, branchId, currency }: Props) {
+  const [products, setProducts] = useState<Product[]>([]);
+  const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
+  const [branches, setBranches] = useState<Branch[]>([]);
+  const [stock, setStock] = useState<Stock[]>([]);
+  const [receipts, setReceipts] = useState<Receipt[]>([]);
+  const [warehouseId, setWarehouseId] = useState('');
+  const [productId, setProductId] = useState('');
+  const [quantity, setQuantity] = useState('1');
+  const [supplier, setSupplier] = useState('');
+  const [origin, setOrigin] = useState('China');
+  const [invoice, setInvoice] = useState('');
+  const [costs, setCosts] = useState(initialCosts);
+  const [notes, setNotes] = useState('');
+  const [destination, setDestination] = useState(branchId);
+  const [transferProduct, setTransferProduct] = useState('');
+  const [transferQty, setTransferQty] = useState('1');
+  const [tab, setTab] = useState<'receive' | 'transfer' | 'stock' | 'history'>('receive');
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+
+  const money = (n: number) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: currency || 'NPR', maximumFractionDigits: 2 }).format(Number(n || 0));
+  const totalCost = useMemo(() => Object.values(costs).reduce((sum, v) => sum + Math.max(0, Number(v) || 0), 0), [costs]);
+  const unitCost = Number(quantity) > 0 ? totalCost / Number(quantity) : 0;
+
+  async function load() {
+    setLoading(true); setError('');
+    const [p, w, b, s, r] = await Promise.all([
+      supabase.from('products').select('id,product_name,sku,purchase_price').eq('company_id', companyId).eq('is_active', true).order('product_name'),
+      supabase.from('warehouses').select('id,warehouse_name,branch_id').eq('company_id', companyId).eq('is_active', true).order('warehouse_name'),
+      supabase.from('branches').select('id,branch_name').eq('company_id', companyId).eq('is_active', true).order('branch_name'),
+      supabase.from('warehouse_inventory').select('id,warehouse_id,product_id,quantity_on_hand,quantity_reserved,average_cost').eq('company_id', companyId),
+      supabase.from('warehouse_receipts').select('id,product_id,warehouse_id,supplier_name,origin_country,invoice_reference,quantity,total_landed_cost,landed_unit_cost,received_at').eq('company_id', companyId).order('received_at', { ascending: false }).limit(100),
+    ]);
+    const failed = [p,w,b,s,r].find(x => x.error);
+    if (failed?.error) setError(failed.error.message);
+    setProducts((p.data || []) as Product[]);
+    setWarehouses((w.data || []) as Warehouse[]);
+    setBranches((b.data || []) as Branch[]);
+    setStock((s.data || []) as Stock[]);
+    setReceipts((r.data || []) as Receipt[]);
+    setWarehouseId(current => current || w.data?.[0]?.id || '');
+    setLoading(false);
+  }
+
+  useEffect(() => { void load(); }, [companyId]);
+
+  async function receive(e: FormEvent) {
+    e.preventDefault(); setSaving(true); setError(''); setNotice('');
+    try {
+      if (!warehouseId || !productId || Number(quantity) <= 0) throw new Error('Choose a warehouse, product and quantity greater than zero.');
+      const { data, error: rpcError } = await supabase.rpc('pos_receive_warehouse_stock', {
+        p_company_id: companyId, p_warehouse_id: warehouseId, p_product_id: productId,
+        p_quantity: Number(quantity), p_supplier_name: supplier || null, p_origin_country: origin,
+        p_invoice_reference: invoice || null, p_goods_cost: Number(costs.goods) || 0,
+        p_freight_cost: Number(costs.freight) || 0, p_customs_cost: Number(costs.customs) || 0,
+        p_clearance_cost: Number(costs.clearance) || 0, p_local_transport_cost: Number(costs.transport) || 0,
+        p_other_cost: Number(costs.other) || 0, p_received_at: new Date().toISOString(), p_notes: notes || null,
+      });
+      if (rpcError) throw rpcError;
+      setNotice('Import received. Warehouse stock and weighted landed cost updated. Unit cost: ' + money(Number(data?.landed_unit_cost || 0)));
+      setQuantity('1'); setSupplier(''); setInvoice(''); setCosts(initialCosts); setNotes('');
+      await load();
+    } catch (e) { setError(e instanceof Error ? e.message : 'Could not receive import.'); }
+    finally { setSaving(false); }
+  }
+
+  async function transfer(e: FormEvent) {
+    e.preventDefault(); setSaving(true); setError(''); setNotice('');
+    try {
+      if (!warehouseId || !transferProduct || !destination || Number(transferQty) <= 0) throw new Error('Choose warehouse, product, destination and quantity.');
+      const { data, error: rpcError } = await supabase.rpc('pos_transfer_warehouse_stock', {
+        p_company_id: companyId, p_warehouse_id: warehouseId, p_destination_branch_id: destination,
+        p_product_id: transferProduct, p_quantity: Number(transferQty), p_notes: 'Warehouse dispatch',
+      });
+      if (rpcError) throw rpcError;
+      setNotice('Transfer completed. ' + transferQty + ' units sent. Stock value: ' + money(Number(data?.total_cost || 0)));
+      setTransferQty('1'); await load();
+    } catch (e) { setError(e instanceof Error ? e.message : 'Could not transfer stock.'); }
+    finally { setSaving(false); }
+  }
+
+  const productName = (id: string) => products.find(p => p.id === id)?.product_name || 'Unknown product';
+  const warehouseName = (id: string) => warehouses.find(w => w.id === id)?.warehouse_name || 'Warehouse';
+  const available = (product: string) => stock.find(s => s.warehouse_id === warehouseId && s.product_id === product);
+
+  return <div style={{ display: 'grid', gap: 18, color: 'var(--drg-text,#e8f3ed)' }}>
+    <div><div style={{ color: '#16a36a', fontSize: 11, fontWeight: 800, letterSpacing: 1.5 }}>IMPORTS · CENTRAL STOCK · DISPATCH</div>
+      <h2 style={{ margin: '5px 0' }}>Warehouse & China imports</h2>
+      <p style={{ margin: 0, opacity: .72 }}>Record the full landed cost, receive stock centrally, then send stock to your shops.</p></div>
+    {error && <div role="alert" style={{ padding: 12, borderRadius: 10, background: '#4a1717', color: '#ffd5d5' }}>{error}</div>}
+    {notice && <div role="status" style={{ padding: 12, borderRadius: 10, background: '#123d2a', color: '#c8ffe0' }}>{notice}</div>}
+    {loading ? <p>Loading warehouse…</p> : <>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        {(['receive','transfer','stock','history'] as const).map(v => <button key={v} onClick={() => setTab(v)} style={{ padding: '10px 14px', borderRadius: 9, border: '1px solid #25865a', background: tab === v ? '#147a4c' : 'transparent', color: 'inherit', fontWeight: 700 }}>{({receive:'Receive import',transfer:'Send to shop',stock:'Warehouse stock',history:'Import history'} as const)[v]}</button>)}
+      </div>
+      <label style={{ display: 'grid', gap: 6, maxWidth: 420 }}>Warehouse
+        <select value={warehouseId} onChange={e => setWarehouseId(e.target.value)} style={{ padding: 11, borderRadius: 8 }}>
+          {warehouses.map(w => <option key={w.id} value={w.id}>{w.warehouse_name}</option>)}
+        </select>
+      </label>
+      {!warehouses.length && <p>No active warehouse exists for this shop. Ask the owner to add one in the database before receiving stock.</p>}
+      {tab === 'receive' && <form onSubmit={receive} style={panel}>
+        <h3 style={{ marginTop: 0 }}>New import / goods received</h3>
+        <div style={grid}>
+          <Field label="Product"><select required value={productId} onChange={e => setProductId(e.target.value)} style={field}><option value="">Choose product</option>{products.map(p => <option key={p.id} value={p.id}>{p.product_name} {p.sku ? '· '+p.sku : ''}</option>)}</select></Field>
+          <Field label="Quantity"><input required type="number" min="0.001" step="0.001" value={quantity} onChange={e => setQuantity(e.target.value)} style={field}/></Field>
+          <Field label="Supplier / factory"><input value={supplier} onChange={e => setSupplier(e.target.value)} placeholder="China supplier name" style={field}/></Field>
+          <Field label="Origin country"><input value={origin} onChange={e => setOrigin(e.target.value)} style={field}/></Field>
+          <Field label="Invoice / shipment reference"><input value={invoice} onChange={e => setInvoice(e.target.value)} style={field}/></Field>
+          <Field label="Goods purchase cost"><input type="number" min="0" step="0.01" value={costs.goods} onChange={e => setCosts(v => ({...v,goods:e.target.value}))} style={field}/></Field>
+          <Field label="International freight"><input type="number" min="0" step="0.01" value={costs.freight} onChange={e => setCosts(v => ({...v,freight:e.target.value}))} style={field}/></Field>
+          <Field label="Customs / tax"><input type="number" min="0" step="0.01" value={costs.customs} onChange={e => setCosts(v => ({...v,customs:e.target.value}))} style={field}/></Field>
+          <Field label="Clearance / agent"><input type="number" min="0" step="0.01" value={costs.clearance} onChange={e => setCosts(v => ({...v,clearance:e.target.value}))} style={field}/></Field>
+          <Field label="China / Nepal local transport"><input type="number" min="0" step="0.01" value={costs.transport} onChange={e => setCosts(v => ({...v,transport:e.target.value}))} style={field}/></Field>
+          <Field label="Other landed costs"><input type="number" min="0" step="0.01" value={costs.other} onChange={e => setCosts(v => ({...v,other:e.target.value}))} style={field}/></Field>
+        </div>
+        <div style={{ padding: 14, borderRadius: 10, background: 'rgba(22,163,106,.12)', display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+          <span>Total landed cost <strong>{money(totalCost)}</strong></span><span>Cost per unit <strong>{money(unitCost)}</strong></span>
+        </div>
+        <Field label="Notes"><textarea value={notes} onChange={e => setNotes(e.target.value)} style={{...field,minHeight:70}}/></Field>
+        <button disabled={saving || !warehouses.length} style={primary}>{saving ? 'Saving…' : 'Receive into warehouse'}</button>
+      </form>}
+      {tab === 'transfer' && <form onSubmit={transfer} style={panel}>
+        <h3 style={{ marginTop: 0 }}>Dispatch stock to a shop</h3>
+        <div style={grid}>
+          <Field label="Product"><select required value={transferProduct} onChange={e => setTransferProduct(e.target.value)} style={field}><option value="">Choose product</option>{products.map(p => <option key={p.id} value={p.id}>{p.product_name} · Available {Number(available(p.id)?.quantity_on_hand || 0)}</option>)}</select></Field>
+          <Field label="Quantity"><input required type="number" min="0.001" step="0.001" value={transferQty} onChange={e => setTransferQty(e.target.value)} style={field}/></Field>
+          <Field label="Destination shop"><select value={destination} onChange={e => setDestination(e.target.value)} style={field}>{branches.map(b => <option key={b.id} value={b.id}>{b.branch_name}</option>)}</select></Field>
+        </div>
+        <p style={{ opacity: .72 }}>The system checks available stock and carries the warehouse average landed cost into the shop inventory.</p>
+        <button disabled={saving || !warehouses.length} style={primary}>{saving ? 'Transferring…' : 'Confirm stock transfer'}</button>
+      </form>}
+      {tab === 'stock' && <div style={panel}><h3 style={{marginTop:0}}>Current warehouse stock</h3>{stock.filter(s => s.warehouse_id === warehouseId).length ? <div style={{overflowX:'auto'}}><table style={{width:'100%',borderCollapse:'collapse'}}><thead><tr><th style={th}>Product</th><th style={th}>On hand</th><th style={th}>Reserved</th><th style={th}>Available</th><th style={th}>Average landed cost</th><th style={th}>Stock value</th></tr></thead><tbody>{stock.filter(s => s.warehouse_id === warehouseId).map(s => <tr key={s.id}><td style={td}>{productName(s.product_id)}</td><td style={td}>{Number(s.quantity_on_hand).toLocaleString()}</td><td style={td}>{Number(s.quantity_reserved).toLocaleString()}</td><td style={td}>{(Number(s.quantity_on_hand)-Number(s.quantity_reserved)).toLocaleString()}</td><td style={td}>{money(Number(s.average_cost))}</td><td style={td}>{money(Number(s.quantity_on_hand)*Number(s.average_cost))}</td></tr>)}</tbody></table></div> : <p>No stock received in this warehouse yet.</p>}</div>}
+      {tab === 'history' && <div style={panel}><h3 style={{marginTop:0}}>Recent import receipts</h3>{receipts.length ? <div style={{overflowX:'auto'}}><table style={{width:'100%',borderCollapse:'collapse'}}><thead><tr><th style={th}>Date</th><th style={th}>Product</th><th style={th}>Supplier</th><th style={th}>Qty</th><th style={th}>Landed total</th><th style={th}>Per unit</th></tr></thead><tbody>{receipts.map(r => <tr key={r.id}><td style={td}>{new Date(r.received_at).toLocaleDateString()}</td><td style={td}>{productName(r.product_id)}</td><td style={td}>{r.supplier_name || '—'}</td><td style={td}>{Number(r.quantity).toLocaleString()}</td><td style={td}>{money(Number(r.total_landed_cost))}</td><td style={td}>{money(Number(r.landed_unit_cost))}</td></tr>)}</tbody></table></div> : <p>No import receipts recorded yet.</p>}</div>}
+    </>}
+  </div>;
+}
+
+function Field({ label, children }: { label: string; children: React.ReactNode }) {
+  return <label style={{ display: 'grid', gap: 6, fontSize: 13, fontWeight: 650 }}>{label}{children}</label>;
+}
+const panel: React.CSSProperties = { display: 'grid', gap: 14, padding: 18, borderRadius: 14, border: '1px solid rgba(120,150,135,.28)', background: 'var(--drg-card,rgba(20,35,28,.65))' };
+const grid: React.CSSProperties = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(210px,1fr))', gap: 12 };
+const field: React.CSSProperties = { width: '100%', padding: 11, borderRadius: 8, border: '1px solid #64756a', background: '#101c16', color: '#f0fff5' };
+const primary: React.CSSProperties = { padding: '12px 16px', border: 0, borderRadius: 9, background: '#16834f', color: 'white', fontWeight: 800, cursor: 'pointer' };
+const th: React.CSSProperties = { textAlign: 'left', padding: 10, borderBottom: '1px solid #526358', whiteSpace: 'nowrap' };
+const td: React.CSSProperties = { padding: 10, borderBottom: '1px solid rgba(120,150,135,.2)' };
