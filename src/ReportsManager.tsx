@@ -616,7 +616,7 @@ export default function ReportsManager({ companyId, branchId, currency, canViewA
     const damagedUnits = branchLosses.reduce((sum, item) => sum + Math.abs(Number(item.quantity_delta || 0)), 0);
     const damagedValue = branchLosses.reduce((sum, item) => sum + Math.abs(Number(item.quantity_delta || 0)) * Number(item.unit_cost || 0), 0);
     const damageReasons = ['BROKEN', 'DAMAGED', 'MISSING', 'OTHER'].map(reason => ({ reason, quantity: branchLosses.filter(item => String(item.notes || '').startsWith('[' + reason + ']')).reduce((sum, item) => sum + Math.abs(Number(item.quantity_delta || 0)), 0) })).filter(item => item.quantity > 0).map(item => `${item.reason.toLowerCase()}: ${item.quantity}`).join(' · ') || '—';
-    const recordedBy = [...new Set(branchLosses.map(item => { const match = String(item.notes || '').match(/Recorded by:\\s*([^·]+)/i); return match?.[1]?.trim(); }).filter(Boolean))].join(', ') || '—';
+    const recordedBy = [...new Set(branchLosses.map(item => { const match = String(item.notes || '').match(/Recorded by:\s*([^·]+)/i); return match?.[1]?.trim(); }).filter(Boolean))].join(', ') || '—';
     const branchStock = inventory.filter(item => item.branch_id === branch.id);
     const stockUnits = branchStock.reduce((sum, item) => sum + Number(item.quantity_on_hand || 0), 0);
     const stockValue = branchStock.reduce((sum, item) => sum + Number(item.quantity_on_hand || 0) * Number(item.average_cost || 0), 0);
@@ -997,8 +997,8 @@ export default function ReportsManager({ companyId, branchId, currency, canViewA
         ['Date', 'Location', 'Product', 'SKU', 'Reason', 'Quantity', 'Unit Cost', 'Loss Value', 'Recorded By', 'Notes'],
         ...stockLossMovements.map(m => {
           const stock = inventory.find(i => i.product_id === m.product_id && i.branch_id === m.branch_id);
-          const reason = String(m.notes || '').match(/^\\[(BROKEN|DAMAGED|MISSING|OTHER)\\]/i)?.[1] || 'Other';
-          const staff = String(m.notes || '').match(/Recorded by:\\s*([^·]+)/i)?.[1]?.trim() || 'Not recorded';
+          const reason = String(m.notes || '').match(/^\[(BROKEN|DAMAGED|MISSING|OTHER)\]/i)?.[1] || 'Other';
+          const staff = String(m.notes || '').match(/Recorded by:\s*([^·]+)/i)?.[1]?.trim() || 'Not recorded';
           return [m.created_at, reportBranches.find(b => b.id === m.branch_id)?.branch_name || '—', stock?.products?.product_name || 'Unknown product', stock?.products?.sku || '', reason, Math.abs(Number(m.quantity_delta || 0)), Number(m.unit_cost || 0), Math.abs(Number(m.quantity_delta || 0)) * Number(m.unit_cost || 0), staff, m.notes || ''];
         }),
       ]);
@@ -2110,8 +2110,8 @@ export default function ReportsManager({ companyId, branchId, currency, canViewA
                       <tr><td style={td} colSpan={7}>{tr('No stock losses recorded in this period.', 'यस अवधिमा स्टक नोक्सानी रेकर्ड छैन।')}</td></tr>
                     ) : stockLossMovements.map(m => {
                       const stock = inventory.find(i => i.product_id === m.product_id && i.branch_id === m.branch_id);
-                      const reason = String(m.notes || '').match(/^\\[(BROKEN|DAMAGED|MISSING|OTHER)\\]/i)?.[1] || 'Other';
-                      const staff = String(m.notes || '').match(/Recorded by:\\s*([^·]+)/i)?.[1]?.trim() || 'Not recorded';
+                      const reason = String(m.notes || '').match(/^\[(BROKEN|DAMAGED|MISSING|OTHER)\]/i)?.[1] || 'Other';
+                      const staff = String(m.notes || '').match(/Recorded by:\s*([^·]+)/i)?.[1]?.trim() || 'Not recorded';
                       const branchName = reportBranches.find(b => b.id === m.branch_id)?.branch_name || tr('Current location', 'हालको स्थान');
                       const qty = Math.abs(Number(m.quantity_delta || 0));
                       const loss = qty * Number(m.unit_cost || 0);
