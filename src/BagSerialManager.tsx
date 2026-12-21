@@ -6,7 +6,7 @@ type Branch = { id: string; branch_name: string };
 type Warehouse = { id: string; warehouse_name: string; branch_id: string };
 type BagUnit = { id: string; product_id: string; serial_code: string; location_type: 'warehouse'|'branch'; warehouse_id: string|null; branch_id: string|null; status: string; sale_id: string|null; created_at: string };
 type Sale = { id: string; bill_number: string; sale_date: string };
-type Props = { companyId: string; branchId: string; currency: string };
+type Props = { companyId: string; branchId: string };
 
 const code39: Record<string,string> = {
  '0':'nnnwwnwnn','1':'wnnwnnnnw','2':'nnwwnnnnw','3':'wnwwnnnnn','4':'nnnwwnnnw','5':'wnnwwnnnn','6':'nnwwwnnnn','7':'nnnwnnwnw','8':'wnnwnnwnn','9':'nnwwnnwnn',
@@ -28,7 +28,7 @@ const base: CSSProperties = { color:'#e8f5ed', background:'#07150f', border:'1px
 const field: CSSProperties = { width:'100%', boxSizing:'border-box', padding:'10px 12px', borderRadius:8, border:'1px solid #355c45', background:'#0d2117', color:'#f2fff6' };
 const button: CSSProperties = { border:0, borderRadius:8, padding:'10px 14px', background:'#16834d', color:'#fff', fontWeight:700, cursor:'pointer' };
 
-export default function BagSerialManager({companyId,branchId,currency}:Props) {
+export default function BagSerialManager({companyId,branchId}:Props) {
  const [products,setProducts]=useState<Product[]>([]);
  const [branches,setBranches]=useState<Branch[]>([]);
  const [warehouses,setWarehouses]=useState<Warehouse[]>([]);
