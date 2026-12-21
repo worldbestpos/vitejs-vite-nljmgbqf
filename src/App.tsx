@@ -678,7 +678,7 @@ useEffect(() => {
               currency={workspace.currency}
             />
           ) : page === 'Bag Barcodes' ? (
-            <BagSerialManager companyId={workspace.companyId} branchId={workspace.branchId} currency={workspace.currency} />
+            <BagSerialManager companyId={workspace.companyId} branchId={workspace.branchId} />
           ) : page === 'Sales' ? (
             <SalesManager
               companyId={workspace.companyId}
