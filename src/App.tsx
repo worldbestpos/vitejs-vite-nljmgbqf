@@ -748,6 +748,79 @@ useEffect(() => {
   );
 }
 
+function LocationStockOverview({ companyId, branchId, currency, canViewAll }: { companyId: string; branchId: string; currency: string; canViewAll: boolean }) {
+  const [rows, setRows] = useState<{ id: string; name: string; units: number; value: number }[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    async function load() {
+      setLoading(true);
+      setError('');
+      let branchQuery = supabase.from('branches').select('id, branch_name').eq('company_id', companyId).eq('is_active', true).order('branch_name');
+      if (!canViewAll) branchQuery = branchQuery.eq('id', branchId);
+      const { data: branches, error: branchError } = await branchQuery;
+      if (branchError) {
+        if (active) { setError(branchError.message); setLoading(false); }
+        return;
+      }
+      const ids = (branches || []).map((branch: { id: string }) => branch.id);
+      if (!ids.length) {
+        if (active) { setRows([]); setLoading(false); }
+        return;
+      }
+      const { data: stock, error: stockError } = await supabase.from('branch_inventory').select('branch_id, quantity_on_hand, average_cost').eq('company_id', companyId).in('branch_id', ids);
+      if (!active) return;
+      if (stockError) {
+        setError(stockError.message);
+        setLoading(false);
+        return;
+      }
+      setRows((branches || []).map((branch: { id: string; branch_name: string }) => {
+        const entries = (stock || []).filter((item: { branch_id: string }) => item.branch_id === branch.id);
+        return {
+          id: branch.id,
+          name: branch.branch_name,
+          units: entries.reduce((sum: number, item: { quantity_on_hand: number }) => sum + Number(item.quantity_on_hand || 0), 0),
+          value: entries.reduce((sum: number, item: { quantity_on_hand: number; average_cost: number }) => sum + Number(item.quantity_on_hand || 0) * Number(item.average_cost || 0), 0),
+        };
+      }));
+      setLoading(false);
+    }
+    void load();
+    return () => { active = false; };
+  }, [companyId, branchId, canViewAll]);
+
+  const totalUnits = rows.reduce((sum, row) => sum + row.units, 0);
+  const totalValue = rows.reduce((sum, row) => sum + row.value, 0);
+  const formatMoney = (value: number) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: currency || 'NPR', maximumFractionDigits: 2 }).format(value);
+
+  return (
+    <section className="drg-panel" style={{ marginBottom: 24 }}>
+      <div className="drg-panel-heading">
+        <div><span className="drg-section-kicker">LOCATION-WISE INVENTORY</span><h2>Warehouse & shop stock</h2></div>
+        <span className="drg-live-label"><span className="drg-live-dot" /> Live stock</span>
+      </div>
+      {loading ? <p>Loading location stock…</p> : error ? <p role="alert" style={{ color: '#dc2626' }}>Could not load location stock: {error}</p> : rows.length === 0 ? <p>No active locations or stock records found.</p> : (
+        <>
+          <div className="drg-stat-grid" style={{ marginBottom: 18 }}>
+            <div className="drg-stat-card teal"><div className="drg-stat-top"><span>{canViewAll ? 'Total business stock' : 'Location stock'}</span><span className="drg-stat-icon">▤</span></div><strong className="drg-stat-value">{totalUnits.toLocaleString()}</strong><small>Units across {rows.length} active location(s)</small></div>
+            <div className="drg-stat-card blue"><div className="drg-stat-top"><span>Estimated stock value</span><span className="drg-stat-icon">₹</span></div><strong className="drg-stat-value" style={{ fontSize: 'clamp(18px,2vw,26px)' }}>{formatMoney(totalValue)}</strong><small>Quantity × average unit cost</small></div>
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(220px,1fr))', gap: 12 }}>
+            {rows.map(row => <div key={row.id} style={{ padding: 16, border: '1px solid var(--drg-border, rgba(128,145,160,.25))', borderRadius: 14 }}>
+              <strong>{row.name}</strong>
+              <div style={{ fontSize: 24, fontWeight: 800, marginTop: 10 }}>{row.units.toLocaleString()} <small style={{ fontSize: 12, fontWeight: 500 }}>units</small></div>
+              <small style={{ opacity: .75 }}>Stock value: {formatMoney(row.value)}</small>
+            </div>)}
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
+
 function Dashboard({
   workspace,
   counts,
@@ -887,6 +960,8 @@ function Dashboard({
           </div>
         ))}
       </div>
+
+      <LocationStockOverview companyId={workspace.companyId} branchId={workspace.branchId} currency={workspace.currency} canViewAll={workspace.role === 'owner'} />
 
       <div className="drg-dashboard-columns">
         <div className="drg-panel drg-quick-panel">
