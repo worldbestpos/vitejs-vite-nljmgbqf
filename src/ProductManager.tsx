@@ -465,6 +465,13 @@ export default function ProductManager({
           </p>
         </div>
 
+        {tab === 'Products' && <div style={{display:'flex',gap:8,flexWrap:'wrap'}}>
+          <button type="button" style={{...button,background:'#e9f5ee',color:'#17643c'}} onClick={downloadProductTemplate}>Download CSV template</button>
+          <label style={{...button,background:'#17643c',color:'white',display:'inline-flex',alignItems:'center',cursor:'pointer'}}>
+            Import products CSV
+            <input type="file" accept=".csv,text/csv" style={{display:'none'}} onChange={e=>void readImportFile(e.target.files?.[0])}/>
+          </label>
+        </div>}
         <button
           style={{ ...button, background: '#182235', color: 'white' }}
           onClick={() => {
