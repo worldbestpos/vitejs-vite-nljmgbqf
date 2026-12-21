@@ -36,6 +36,8 @@ export default function WarehouseManager({ companyId, branchId, currency }: Prop
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
+  const warehouseBranchId = warehouses.find(w => w.id === warehouseId)?.branch_id || branchId;
+  const shopBranches = branches.filter(b => b.id !== warehouseBranchId);
   const money = (n: number) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: currency || 'NPR', maximumFractionDigits: 2 }).format(Number(n || 0));
   const totalCost = useMemo(() => Object.values(costs).reduce((sum, v) => sum + Math.max(0, Number(v) || 0), 0), [costs]);
   const unitCost = Number(quantity) > 0 ? totalCost / Number(quantity) : 0;
@@ -54,8 +56,10 @@ export default function WarehouseManager({ companyId, branchId, currency }: Prop
     setProducts((p.data || []) as Product[]);
     setWarehouses((w.data || []) as Warehouse[]);
     setBranches((b.data || []) as Branch[]);
-    setDestination(current => current && current !== branchId ? current : (b.data || []).find((item: Branch) => item.id !== branchId)?.id || '');
-    setSourceBranch(current => current && current !== branchId ? current : (b.data || []).find((item: Branch) => item.id !== branchId)?.id || '');
+    const centralBranchId = (w.data || []).find((item: Warehouse) => item.id === (warehouseId || w.data?.[0]?.id))?.branch_id || branchId;
+    const availableShops = (b.data || []).filter((item: Branch) => item.id !== centralBranchId);
+    setDestination(current => current && current !== centralBranchId ? current : availableShops[0]?.id || '');
+    setSourceBranch(current => current && current !== centralBranchId ? current : availableShops[0]?.id || '');
     setStock((s.data || []) as Stock[]);
     setReceipts((r.data || []) as Receipt[]);
     setWarehouseId(current => current || w.data?.[0]?.id || '');
@@ -156,13 +160,13 @@ export default function WarehouseManager({ companyId, branchId, currency }: Prop
       </form>}
       {tab === 'transfer' && <form onSubmit={transfer} style={panel}>
         <h3 style={{ marginTop: 0 }}>Move stock between warehouse and shops</h3>
-        <Field label="Transfer direction"><select value={transferMode} onChange={e => { const mode = e.target.value as 'warehouse-to-shop' | 'shop-to-warehouse' | 'shop-to-shop'; const shops = branches.filter(b => b.id !== branchId); setTransferMode(mode); if (mode === 'shop-to-shop') { setSourceBranch(shops[0]?.id || ''); setDestination(shops[1]?.id || ''); } else if (mode === 'shop-to-warehouse') { setSourceBranch(shops[0]?.id || ''); } else { setDestination(shops[0]?.id || ''); } }} style={field}><option value="warehouse-to-shop">Warehouse → Shop</option><option value="shop-to-warehouse">Shop → Warehouse</option><option value="shop-to-shop">Shop → Shop</option></select></Field>
+        <Field label="Transfer direction"><select value={transferMode} onChange={e => { const mode = e.target.value as 'warehouse-to-shop' | 'shop-to-warehouse' | 'shop-to-shop'; const shops = branches.filter(b => b.id !== warehouseBranchId); setTransferMode(mode); if (mode === 'shop-to-shop') { setSourceBranch(shops[0]?.id || ''); setDestination(shops[1]?.id || ''); } else if (mode === 'shop-to-warehouse') { setSourceBranch(shops[0]?.id || ''); } else { setDestination(shops[0]?.id || ''); } }} style={field}><option value="warehouse-to-shop">Warehouse → Shop</option><option value="shop-to-warehouse">Shop → Warehouse</option><option value="shop-to-shop">Shop → Shop</option></select></Field>
         <div style={grid}>
           <Field label="Product"><select required value={transferProduct} onChange={e => setTransferProduct(e.target.value)} style={field}><option value="">Choose product</option>{products.map(p => <option key={p.id} value={p.id}>{p.product_name}</option>)}</select></Field>
           <Field label="Quantity"><input required type="number" min="0.001" step="0.001" value={transferQty} onChange={e => setTransferQty(e.target.value)} style={field}/></Field>
           {transferMode === 'warehouse-to-shop'
-            ? <Field label="Destination shop"><select value={destination} onChange={e => setDestination(e.target.value)} style={field}>{branches.filter(b => b.id !== branchId).map(b => <option key={b.id} value={b.id}>{b.branch_name}</option>)}</select></Field>
-            : <><Field label="Source shop"><select value={sourceBranch} onChange={e => setSourceBranch(e.target.value)} style={field}><option value="">Choose source</option>{branches.filter(b => b.id !== branchId).map(b => <option key={b.id} value={b.id}>{b.branch_name}</option>)}</select></Field>{transferMode === 'shop-to-shop' && <Field label="Destination shop"><select value={destination} onChange={e => setDestination(e.target.value)} style={field}><option value="">Choose destination</option>{branches.filter(b => b.id !== branchId && b.id !== sourceBranch).map(b => <option key={b.id} value={b.id}>{b.branch_name}</option>)}</select></Field>}</>}
+            ? <Field label="Destination shop"><select value={destination} onChange={e => setDestination(e.target.value)} style={field}>{shopBranches.map(b => <option key={b.id} value={b.id}>{b.branch_name}</option>)}</select></Field>
+            : <><Field label="Source shop"><select value={sourceBranch} onChange={e => setSourceBranch(e.target.value)} style={field}><option value="">Choose source</option>{branches.filter(b => b.id !== branchId).map(b => <option key={b.id} value={b.id}>{b.branch_name}</option>)}</select></Field>{transferMode === 'shop-to-shop' && <Field label="Destination shop"><select value={destination} onChange={e => setDestination(e.target.value)} style={field}><option value="">Choose destination</option>{shopBranches.filter(b => b.id !== sourceBranch).map(b => <option key={b.id} value={b.id}>{b.branch_name}</option>)}</select></Field>}</>}
         </div>
         <p style={{ opacity: .72 }}>Transfers update both locations together and preserve the stock's average cost.</p>
         <button disabled={saving || !warehouses.length || (transferMode !== 'warehouse-to-shop' && (!sourceBranch || (transferMode === 'shop-to-shop' && (!destination || destination === sourceBranch))))} style={primary}>{saving ? 'Transferring…' : 'Confirm stock transfer'}</button>
