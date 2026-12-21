@@ -80,3 +80,44 @@ create policy owner_payment_reminders_owner_all on public.owner_payment_reminder
 drop policy if exists owner_notifications_owner_all on public.owner_notifications;
 create policy owner_notifications_owner_all on public.owner_notifications for all to authenticated using(user_id=auth.uid() and public.is_company_owner(company_id)) with check(user_id=auth.uid() and public.is_company_owner(company_id));
 grant select,insert,update,delete on public.staff_compensation_settings, public.staff_ledger_entries, public.owner_finance_accounts, public.owner_finance_entries, public.owner_payment_reminders, public.owner_notifications to authenticated;
+
+-- Realtime owner alerts for new business activity.
+do $$
+begin
+ if exists(select 1 from pg_publication where pubname='supabase_realtime')
+ and not exists(select 1 from pg_publication_tables where pubname='supabase_realtime' and schemaname='public' and tablename='owner_notifications') then
+  execute 'alter publication supabase_realtime add table public.owner_notifications';
+ end if;
+end $$;
+create or replace function public.ladybug_notify_owner_activity()
+returns trigger language plpgsql security definer set search_path=public as $$
+declare v_company uuid; v_branch uuid; v_title text; v_message text; v_owner record;
+begin
+ v_company:=new.company_id;
+ if v_company is null then return new; end if;
+ if tg_table_name='sales' then
+  v_title:='New sale recorded'; v_message:='Sale '||coalesce(new.bill_number,'')||' · '||coalesce(new.total_amount::text,'0');
+ elsif tg_table_name='expenses' then
+  v_title:='New shop expense'; v_message:=coalesce(new.expense_number,'Expense')||' · '||coalesce(new.amount::text,'0');
+ elsif tg_table_name='stock_movements' then
+  v_title:='Stock movement recorded'; v_message:=coalesce(new.movement_type,'Movement')||' · quantity '||coalesce(new.quantity_delta::text,'0');
+ elsif tg_table_name='warehouse_receipts' then
+  v_title:='Warehouse import received'; v_message:='Quantity '||coalesce(new.quantity::text,'0')||' · landed cost '||coalesce(new.total_landed_cost::text,'0');
+ else return new;
+ end if;
+ if tg_table_name in ('sales','expenses','stock_movements') then v_branch:=new.branch_id; end if;
+ for v_owner in select user_id from public.company_members where company_id=v_company and role='owner' and is_active loop
+  insert into public.owner_notifications(company_id,user_id,title,message,notification_type,related_branch_id)
+  values(v_company,v_owner.user_id,v_title,v_message,'activity',v_branch);
+ end loop;
+ return new;
+end $$;
+revoke all on function public.ladybug_notify_owner_activity() from public, anon, authenticated;
+drop trigger if exists ladybug_notify_sale on public.sales;
+create trigger ladybug_notify_sale after insert on public.sales for each row execute function public.ladybug_notify_owner_activity();
+drop trigger if exists ladybug_notify_expense on public.expenses;
+create trigger ladybug_notify_expense after insert on public.expenses for each row execute function public.ladybug_notify_owner_activity();
+drop trigger if exists ladybug_notify_stock_movement on public.stock_movements;
+create trigger ladybug_notify_stock_movement after insert on public.stock_movements for each row execute function public.ladybug_notify_owner_activity();
+drop trigger if exists ladybug_notify_warehouse_receipt on public.warehouse_receipts;
+create trigger ladybug_notify_warehouse_receipt after insert on public.warehouse_receipts for each row execute function public.ladybug_notify_owner_activity();
