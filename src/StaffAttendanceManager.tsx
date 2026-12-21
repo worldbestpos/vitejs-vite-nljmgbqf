@@ -25,8 +25,7 @@ const button: React.CSSProperties = { border: 0, borderRadius: 10, padding: '11p
 const tableCell: React.CSSProperties = { padding: '11px 10px', borderBottom: '1px solid var(--border, #e5e7eb)', textAlign: 'left', whiteSpace: 'nowrap' };
 
 function localDate() {
-  const now = new Date();
-  return [now.getFullYear(), String(now.getMonth() + 1).padStart(2, '0'), String(now.getDate()).padStart(2, '0')].join('-');
+  return new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kathmandu' });
 }
 function stamp(value: string | null) {
   if (!value) return '—';
