@@ -15,6 +15,7 @@ import WholesaleOrders from './WholesaleOrders';
 import PlatformOwnerDashboard from './PlatformOwnerDashboard';
 import ShopProfileSettings from './ShopProfileSettings';
 import ShopStaffManager from './ShopStaffManager';
+import StaffEarningsManager from './StaffEarningsManager';
 import { supabase } from './supabase';
 import { useLanguage } from './i18n';
 
@@ -61,6 +62,7 @@ const menu = [
   { name: 'Business Management', icon: '🏢', group: 'SYSTEM' },
   { name: 'Shop Profile', icon: '🏪', group: 'SYSTEM' },
   { name: 'Staff & Permissions', icon: '♙', group: 'SYSTEM' },
+  { name: 'Staff Earnings', icon: '₹', group: 'FINANCE' },
   { name: 'Settings', icon: '⚙', group: 'SYSTEM' },
 ];
 
@@ -94,6 +96,7 @@ function canAccessMenuItem(name: string, role: string, permissions: string[]) {
     Reports: ['reports.view'], 'Business Management': ['sales.create', 'sales.manage'],
     'Shop Profile': ['settings.manage'], Settings: ['settings.manage'],
     'Staff & Permissions': [],
+    'Staff Earnings': [],
   };
   return (required[name] ?? []).some(permission => permissions.includes(permission));
 }
@@ -131,11 +134,11 @@ useEffect(() => {
   const [loadingWorkspace, setLoadingWorkspace] = useState(true);
 
   const [theme, setTheme] = useState<ThemeMode>(
-    () => (localStorage.getItem('drg-theme') as ThemeMode) || 'light'
+    () => (localStorage.getItem('drg-theme') as ThemeMode) || 'dark'
   );
 
   const [accent, setAccent] = useState(
-    () => localStorage.getItem('drg-accent') || '#7655E8'
+    () => localStorage.getItem('drg-accent') || '#15945B'
   );
 
   const [font, setFont] = useState<FontChoice>(
@@ -371,8 +374,8 @@ useEffect(() => {
   if (loadingWorkspace && !workspace) {
     return (
       <div className="drg-loading-screen">
-        <img className="drg-loading-logo-image" src="/dr-global-logo.svg" alt="D.R Global Software Tech" />
-        <h2>D.R GLOBAL SOFTWARE TECH</h2>
+        <img className="drg-loading-logo-image" src="/ladybug-bags-logo.svg" alt="LADYBUG Bags Store" />
+        <h2>LADYBUG BAGS STORE</h2>
         <p>{t('preparingWorkspace')}</p>
         <div className="drg-loader-line">
           <span />
@@ -590,7 +593,7 @@ useEffect(() => {
               </div>
 
               <h2>
-                {page === 'Shop Profile' || page === 'Staff & Permissions' ? page : t(page.toLowerCase() as TranslationKey)}
+                {page === 'Shop Profile' || page === 'Staff & Permissions' || page === 'Staff Earnings' ? page : t(page.toLowerCase() as TranslationKey)}
               </h2>
             </div>
           </div>
@@ -703,6 +706,8 @@ useEffect(() => {
               />
           ) : page === 'Staff & Permissions' ? (
             <ShopStaffManager companyId={workspace.companyId} />
+          ) : page === 'Staff Earnings' ? (
+            <StaffEarningsManager companyId={workspace.companyId} currency={workspace.currency} role={workspace.role} />
           ) : page === 'Shop Profile' ? (
             <ShopProfileSettings
               companyId={workspace.companyId}
