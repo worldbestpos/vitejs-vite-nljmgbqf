@@ -43,8 +43,8 @@ export default function OwnerControlCenter({companyId,currency,ownerId}:{company
     supabase.from('branches').select('id,branch_name,address,is_head_office').eq('company_id',companyId).eq('is_active',true).order('branch_name'),
     supabase.from('branch_inventory').select('branch_id,quantity_on_hand,average_cost,reorder_level').eq('company_id',companyId),
     supabase.from('warehouse_inventory').select('quantity_on_hand,average_cost').eq('company_id',companyId),
-    supabase.from('sales').select('branch_id,total_amount,status').eq('company_id',companyId),
-    supabase.from('sale_items').select('branch_id,quantity,unit_cost,line_total').eq('company_id',companyId),
+    supabase.from('sales').select('id,branch_id,total_amount,status').eq('company_id',companyId),
+    supabase.from('sale_items').select('sale_id,branch_id,quantity,unit_cost,line_total').eq('company_id',companyId),
     supabase.from('expenses').select('branch_id,amount,description').eq('company_id',companyId),
     supabase.from('stock_movements').select('branch_id,movement_type,quantity_delta,unit_cost').eq('company_id',companyId),
     supabase.from('company_members').select('user_id,role').eq('company_id',companyId).eq('is_active',true),
@@ -62,7 +62,7 @@ export default function OwnerControlCenter({companyId,currency,ownerId}:{company
    const stockValue=stockRows.reduce((s:number,r:any)=>s+Number(r.quantity_on_hand||0)*Number(r.average_cost||0),0)+warehouseRows.reduce((s:number,r:any)=>s+Number(r.quantity_on_hand||0)*Number(r.average_cost||0),0);
    const sales=(ss||[]).filter((r:any)=>allowed.includes(r.branch_id)&&!['cancelled','void','refunded'].includes(String(r.status||'').toLowerCase()));
    const salesTotal=sales.reduce((s:number,r:any)=>s+Number(r.total_amount||0),0);
-   const items=(si||[]).filter((r:any)=>allowed.includes(r.branch_id));
+   const saleIds=new Set(sales.map((r:any)=>r.id));const items=(si||[]).filter((r:any)=>allowed.includes(r.branch_id)&&saleIds.has(r.sale_id));
    const margin=items.reduce((s:number,r:any)=>s+Number(r.line_total||0)-Number(r.quantity||0)*Number(r.unit_cost||0),0);
    const expenses=(ex||[]).filter((r:any)=>allowed.includes(r.branch_id));
    const expenseTotal=expenses.reduce((s:number,r:any)=>s+Number(r.amount||0),0);
