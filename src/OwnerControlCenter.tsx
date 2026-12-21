@@ -68,24 +68,6 @@ export default function OwnerControlCenter({companyId,currency,ownerId}:{company
    const expenseTotal=expenses.reduce((s:number,r:any)=>s+Number(r.amount||0),0);
    const expenseLoss=expenses.filter((r:any)=>/damage|break|loss|waste/i.test(String(r.description||''))).reduce((s:number,r:any)=>s+Number(r.amount||0),0);const damageLoss=(sm||[]).filter((r:any)=>allowed.includes(r.branch_id)&&r.movement_type==='damage'&&Number(r.quantity_delta)<0).reduce((s:number,r:any)=>s+Math.abs(Number(r.quantity_delta))*Number(r.unit_cost||0),0);const lossTotal=expenseLoss+damageLoss;
    setSummary({units,stockValue,sales:salesTotal,grossMargin:margin,expenses:expenseTotal,profit:margin-expenseTotal-damageLoss,staff:(members||[]).filter((m:any)=>m.role!=='owner').length,shops:branchRows.filter(b=>!b.is_head_office).length,losses:lossTotal});
-   // Create one daily low-stock notice per location/product/day, without duplicating existing alerts.
-   const low=(bi||[]).filter((r:any)=>allowed.includes(r.branch_id)&&Number(r.reorder_level)>0&&Number(r.quantity_on_hand)<=Number(r.reorder_level));
-   for(const item of low.slice(0,20)){
-    const branch=branchRows.find(b=>b.id===item.branch_id);
-    const title='Low stock alert';
-    const msg=(branch?.branch_name||'Shop')+' has stock at or below reorder level.';
-    const duplicate=(nn||[]).some((n:any)=>n.title===title&&n.message===msg&&String(n.created_at).slice(0,10)===today());
-    if(!duplicate) await supabase.from('owner_notifications').insert({company_id:companyId,user_id:ownerId,title,message:msg,notification_type:'low_stock'});
-   }
-   const dailyBackupNotice=(nn||[]).some((n:any)=>n.title==='Daily report reminder'&&String(n.created_at).slice(0,10)===today());if(!dailyBackupNotice)await supabase.from('owner_notifications').insert({company_id:companyId,user_id:ownerId,title:'Daily report reminder',message:'Download and keep today’s business activity report as a backup.',notification_type:'backup'});
-   // Due reminders become owner notifications once per day.
-   for(const reminder of (rr||[]) as Reminder[]){
-    if(!reminder.is_done&&reminder.due_date<=today()){
-     const msg=reminder.title+(reminder.person_name?' · '+reminder.person_name:'')+(reminder.amount?' · '+money(Number(reminder.amount),reminder.currency):'');
-     const duplicate=(nn||[]).some((n:any)=>n.message===msg&&String(n.created_at).slice(0,10)===today());
-     if(!duplicate) await supabase.from('owner_notifications').insert({company_id:companyId,user_id:ownerId,title:reminder.reminder_type==='receive'?'Payment to receive':'Payment due',message:msg,notification_type:'reminder'});
-    }
-   }
   }catch(e){setError(e instanceof Error?e.message:'Could not load owner dashboard.');}
   finally{setLoading(false);}
  },[companyId,ownerId,branchFilter]);
