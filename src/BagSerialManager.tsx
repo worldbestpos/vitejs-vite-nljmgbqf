@@ -6,6 +6,7 @@ type Branch = { id: string; branch_name: string };
 type Warehouse = { id: string; warehouse_name: string; branch_id: string };
 type BagUnit = { id: string; product_id: string; serial_code: string; location_type: 'warehouse'|'branch'; warehouse_id: string|null; branch_id: string|null; status: string; sale_id: string|null; created_at: string };
 type Sale = { id: string; bill_number: string; sale_date: string };
+type ServiceEvent = {id:string;event_type:string;issue_category:string|null;description:string|null;service_provider:string|null;repair_cost:number;warranty_until:string|null;event_date:string};
 type Props = { companyId: string; branchId: string };
 
 const code39: Record<string,string> = {
@@ -44,6 +45,12 @@ export default function BagSerialManager({companyId,branchId}:Props) {
  const [destinationType,setDestinationType]=useState<'warehouse'|'branch'>('branch');
  const [destinationId,setDestinationId]=useState('');
  const [saleId,setSaleId]=useState('');
+ const [serviceEvents,setServiceEvents]=useState<ServiceEvent[]>([]);
+ const [issueCategory,setIssueCategory]=useState('Stitching / zip');
+ const [serviceDescription,setServiceDescription]=useState('');
+ const [serviceProvider,setServiceProvider]=useState('');
+ const [repairCost,setRepairCost]=useState('0');
+ const [warrantyUntil,setWarrantyUntil]=useState('');
  const [loading,setLoading]=useState(true);
  const [saving,setSaving]=useState(false);
  const [error,setError]=useState('');
@@ -76,6 +83,12 @@ export default function BagSerialManager({companyId,branchId}:Props) {
   setLoading(false);
  }
  useEffect(()=>{void load();},[companyId,branchId]);
+ useEffect(()=>{let active=true;async function fetchEvents(){if(!selectedId){setServiceEvents([]);return;}const {data,error}=await supabase.from('bag_unit_service_events').select('id,event_type,issue_category,description,service_provider,repair_cost,warranty_until,event_date').eq('company_id',companyId).eq('bag_unit_id',selectedId).order('event_date',{ascending:false});if(active){if(error)setError(error.message);setServiceEvents((data||[]) as ServiceEvent[]);}}void fetchEvents();return()=>{active=false;};},[companyId,selectedId]);
+ async function recordService(eventType:'damage_reported'|'repair_started'|'repair_completed'|'write_off'){
+  if(!selected)return;setSaving(true);setError('');setMessage('');
+  try{const {data,error}=await supabase.rpc('pos_record_bag_service_event',{p_company_id:companyId,p_unit_id:selected.id,p_event_type:eventType,p_issue_category:issueCategory||null,p_description:serviceDescription||null,p_service_provider:serviceProvider||null,p_repair_cost:Number(repairCost||0),p_warranty_until:warrantyUntil||null});if(error)throw error;setMessage('Service record saved. '+selected.serial_code+' status: '+data.new_status+'.');setServiceDescription('');await load();const {data:history}=await supabase.from('bag_unit_service_events').select('id,event_type,issue_category,description,service_provider,repair_cost,warranty_until,event_date').eq('company_id',companyId).eq('bag_unit_id',selected.id).order('event_date',{ascending:false});setServiceEvents((history||[]) as ServiceEvent[]);}catch(e){setError(e instanceof Error?e.message:'Could not save service record.');}finally{setSaving(false);}
+ }
+
 
  async function register(){
   setSaving(true);setError('');setMessage('');
@@ -131,7 +144,7 @@ export default function BagSerialManager({companyId,branchId}:Props) {
    <button style={{...button,background:'#244b36'}} onClick={()=>void load()}>Refresh</button>
   </div>
   <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(145px,1fr))',gap:10}}>
-   {[['Registered in stock',totalInStock],['Sold',sold],['Damaged',damaged]].map(([label,value])=><div key={String(label)} style={base}><div style={{fontSize:12,color:'#a9c7b5'}}>{label}</div><div style={{fontSize:26,fontWeight:800,marginTop:4}}>{value}</div></div>)}
+   {[['Registered in stock',totalInStock],['Sold',sold],['Damaged',damaged],['In repair',units.filter(u=>u.status==='in_repair').length],['Written off',units.filter(u=>u.status==='write_off').length]].map(([label,value])=><div key={String(label)} style={base}><div style={{fontSize:12,color:'#a9c7b5'}}>{label}</div><div style={{fontSize:26,fontWeight:800,marginTop:4}}>{value}</div></div>)}
   </div>
   {error&&<div style={{...base,borderColor:'#8f3e3e',color:'#ffb7b7'}}>{error}</div>}
   {message&&<div style={{...base,borderColor:'#28764a',color:'#9ef0b9'}}>{message}</div>}
@@ -155,20 +168,39 @@ export default function BagSerialManager({companyId,branchId}:Props) {
     <h3 style={{marginTop:0}}>Move or sell a bag</h3>
     <p style={{fontSize:12,color:'#a9c7b5'}}>Select a registered bag. Transfers also update the normal stock ledger.</p>
     <label style={{display:'block',fontSize:12,marginBottom:5}}>Selected bag</label>
-    <select value={selectedId} onChange={e=>setSelectedId(e.target.value)} style={field}><option value="">Choose scanned bag</option>{units.filter(u=>u.status==='in_stock'||u.status==='returned').map(u=><option key={u.id} value={u.id}>{u.serial_code} · {products.find(p=>p.id===u.product_id)?.product_name||'Bag'} · {locationName(u)}</option>)}</select>
+    <select value={selectedId} onChange={e=>setSelectedId(e.target.value)} style={field}><option value="">Choose scanned bag</option>{units.map(u=><option key={u.id} value={u.id}>{u.serial_code} · {products.find(p=>p.id===u.product_id)?.product_name||'Bag'} · {locationName(u)}</option>)}</select>
     {selected&&<div id="bag-barcode-print" style={{background:'#fff',padding:10,borderRadius:8,marginTop:10,color:'#111'}}><Barcode value={selected.serial_code}/><div style={{fontSize:12,textAlign:'center',color:'#111'}}>{selectedProduct?.product_name} · {selected.serial_code}</div><button onClick={printSelected} style={{...button,marginTop:8}}>Print barcode label</button></div>}
     <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:8,marginTop:12}}>
      <div><label style={{fontSize:12}}>Destination type</label><select style={field} value={destinationType} onChange={e=>{const t=e.target.value as 'warehouse'|'branch';setDestinationType(t);setDestinationId(t==='warehouse'?warehouses[0]?.id||'':branches.find(b=>b.id!==branchId)?.id||branchId);}}><option value="branch">Shop</option><option value="warehouse">Warehouse</option></select></div>
      <div><label style={{fontSize:12}}>Destination</label><select style={field} value={destinationId} onChange={e=>setDestinationId(e.target.value)}>{destinations.map((l:any)=><option key={l.id} value={l.id}>{l.warehouse_name||l.branch_name}</option>)}</select></div>
     </div>
-    <button disabled={saving||!selected||!destinationId} onClick={()=>void transfer()} style={{...button,width:'100%',marginTop:10}}>Transfer this bag</button>
+    <button disabled={saving||!selected||!destinationId||!['in_stock','returned'].includes(selected.status)} onClick={()=>void transfer()} style={{...button,width:'100%',marginTop:10}}>Transfer this bag</button>
     <div style={{borderTop:'1px solid #315641',marginTop:14,paddingTop:12}}>
      <label style={{display:'block',fontSize:12,marginBottom:5}}>Link sold bag to completed bill</label>
      <select value={saleId} onChange={e=>setSaleId(e.target.value)} style={field}><option value="">Choose completed bill</option>{sales.map(s=><option key={s.id} value={s.id}>{s.bill_number} · {new Date(s.sale_date).toLocaleDateString()}</option>)}</select>
-     <button disabled={saving||!selected||!saleId} onClick={()=>void markSold()} style={{...button,width:'100%',marginTop:8,background:'#7b5b20'}}>Link serial to bill as sold</button>
+     <button disabled={saving||!selected||!saleId||!['in_stock','returned'].includes(selected.status)} onClick={()=>void markSold()} style={{...button,width:'100%',marginTop:8,background:'#7b5b20'}}>Link serial to bill as sold</button>
     </div>
    </section>
   </div>
+  {selected&&<section style={base}>
+   <h3 style={{marginTop:0}}>Damage, repair & warranty — {selected.serial_code}</h3>
+   <p style={{fontSize:12,color:'#a9c7b5'}}>Every action is saved in the bag’s service history. A repair record does not alter stock quantities or the sales bill.</p>
+   <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(170px,1fr))',gap:8}}>
+    <div><label style={{fontSize:12}}>Issue type</label><select value={issueCategory} onChange={e=>setIssueCategory(e.target.value)} style={field}>{['Stitching / zip','Handle / strap','Fabric / material','Color / finish','Customer return','Other'].map(x=><option key={x}>{x}</option>)}</select></div>
+    <div><label style={{fontSize:12}}>Repair cost</label><input type="number" min="0" step="0.01" value={repairCost} onChange={e=>setRepairCost(e.target.value)} style={field}/></div>
+    <div><label style={{fontSize:12}}>Repair shop / provider</label><input value={serviceProvider} onChange={e=>setServiceProvider(e.target.value)} style={field} placeholder="Repair provider"/></div>
+    <div><label style={{fontSize:12}}>Warranty until</label><input type="date" value={warrantyUntil} onChange={e=>setWarrantyUntil(e.target.value)} style={field}/></div>
+   </div>
+   <label style={{display:'block',fontSize:12,marginTop:9}}>Issue / repair notes</label><textarea rows={2} value={serviceDescription} onChange={e=>setServiceDescription(e.target.value)} style={{...field,marginTop:5}} placeholder="Describe damage, repair or warranty details"/>
+   <div style={{display:'flex',gap:8,flexWrap:'wrap',marginTop:10}}>
+    {selected.status==='in_stock'||selected.status==='returned'?<button disabled={saving} style={{...button,background:'#9a6424'}} onClick={()=>void recordService('damage_reported')}>Report damaged</button>:null}
+    {selected.status==='damaged'?<button disabled={saving} style={button} onClick={()=>void recordService('repair_started')}>Send for repair</button>:null}
+    {selected.status==='in_repair'?<button disabled={saving} style={button} onClick={()=>void recordService('repair_completed')}>Repair completed</button>:null}
+    {['damaged','in_repair'].includes(selected.status)?<button disabled={saving} style={{...button,background:'#8b3333'}} onClick={()=>void recordService('write_off')}>Write off bag</button>:null}
+   </div>
+   <h4>Service history</h4>
+   {serviceEvents.length===0?<p style={{fontSize:12,color:'#a9c7b5'}}>No service events recorded for this bag.</p>:serviceEvents.map(ev=><div key={ev.id} style={{padding:'9px 0',borderTop:'1px solid #315641',fontSize:12}}><b>{ev.event_type.replaceAll('_',' ').toUpperCase()}</b> · {new Date(ev.event_date).toLocaleString()}<div>{ev.issue_category||''}{ev.service_provider?' · '+ev.service_provider:''}{ev.repair_cost?' · Cost '+Number(ev.repair_cost).toLocaleString():''}{ev.warranty_until?' · Warranty to '+ev.warranty_until:''}</div>{ev.description&&<div style={{color:'#a9c7b5'}}>{ev.description}</div>}</div>)}
+  </section>}
   <section style={base}>
    <div style={{display:'flex',justifyContent:'space-between',gap:12,flexWrap:'wrap',alignItems:'center'}}><h3 style={{margin:0}}>Bag serial register</h3><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search serial / product / SKU" style={{...field,maxWidth:300}}/></div>
    {loading?<p>Loading bag register…</p>:<div style={{overflowX:'auto',marginTop:10}}><table style={{width:'100%',borderCollapse:'collapse',minWidth:650}}><thead><tr>{['Serial','Product','Current location','Status','Registered'].map(x=><th key={x} style={{textAlign:'left',padding:9,borderBottom:'1px solid #315641',fontSize:12}}>{x}</th>)}</tr></thead><tbody>{filtered.map(u=><tr key={u.id} onClick={()=>setSelectedId(u.id)} style={{cursor:'pointer',background:selectedId===u.id?'#153a27':'transparent'}}><td style={{padding:9,borderBottom:'1px solid #21402e',fontWeight:700}}>{u.serial_code}</td><td style={{padding:9,borderBottom:'1px solid #21402e'}}>{products.find(p=>p.id===u.product_id)?.product_name||'—'}</td><td style={{padding:9,borderBottom:'1px solid #21402e'}}>{locationName(u)}</td><td style={{padding:9,borderBottom:'1px solid #21402e'}}>{u.status}</td><td style={{padding:9,borderBottom:'1px solid #21402e'}}>{new Date(u.created_at).toLocaleDateString()}</td></tr>)}</tbody></table>{filtered.length===0&&<p style={{color:'#a9c7b5'}}>No bag serials found.</p>}</div>}
