@@ -560,7 +560,7 @@ export default function SalesManager({ companyId, branchId, currency }: Props) {
     if (!pendingSerialSale || !serialScan.trim()) return;
     setSerialSaving(true); setError('');
     try {
-      const code = serialScan.trim();
+      const code = serialScan.trim().toUpperCase();
       const {data:unit,error:lookupError} = await supabase.from('bag_units')
         .select('id,product_id,serial_code').eq('company_id',companyId).eq('branch_id',branchId)
         .eq('serial_code',code).eq('status','in_stock').maybeSingle();
