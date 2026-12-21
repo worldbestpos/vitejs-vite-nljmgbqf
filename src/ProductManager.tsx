@@ -72,7 +72,7 @@ function parseProductCsv(text: string): ProductImportRow[] {
     const selling = Number(get(r, ['selling_price','sale_price','selling','price']));
     const name = get(r, ['product_name','name','product']);
     const imageUrl = get(r,['image_url','image']);
-    const validImageUrl = !imageUrl || /^https:\\/\\//i.test(imageUrl);
+    const validImageUrl = !imageUrl || /^https:\/\/\//i.test(imageUrl);
     const issue = !name ? 'Product name is required.' :
       !Number.isFinite(purchase) || purchase < 0 ? 'Purchase price must be zero or more.' :
       !Number.isFinite(selling) || selling < 0 ? 'Selling price must be zero or more.' :
@@ -306,7 +306,7 @@ export default function ProductManager({
   }
 
   function downloadProductTemplate() {
-    const csv = 'product_name,sku,barcode,category,purchase_price,selling_price,unit,description\nClassic Tote Bag,LB-TOTE-001,890000000001,Handbags,450,850,pcs,Black everyday tote\n';
+    const csv = 'product_name,sku,barcode,category,purchase_price,selling_price,unit,description,image_url\nClassic Tote Bag,LB-TOTE-001,890000000001,Handbags,450,850,pcs,Black everyday tote,https://example.com/bag.jpg\n';
     const url = URL.createObjectURL(new Blob([csv], {type:'text/csv;charset=utf-8;'}));
     const link = document.createElement('a'); link.href=url; link.download='ladybug-product-import-template.csv'; link.click(); URL.revokeObjectURL(url);
   }
