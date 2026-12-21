@@ -100,7 +100,7 @@ function canAccessMenuItem(name: string, role: string, permissions: string[]) {
     Reports: ['reports.view'], 'Business Management': ['sales.create', 'sales.manage'],
     'Shop Profile': ['settings.manage'], Settings: ['settings.manage'],
     'Staff & Permissions': [],
-    'Staff Earnings': ['staff.finance.view', 'staff.finance.manage'],
+    'Staff Earnings': [],
     Attendance: ['attendance.view', 'attendance.manage'],
   };
   return (required[name] ?? []).some(permission => permissions.includes(permission));
