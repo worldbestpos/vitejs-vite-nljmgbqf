@@ -4,6 +4,8 @@ alter table public.warehouse_receipts
  add column if not exists exchange_rate numeric(14,6) not null default 1 check(exchange_rate>0),
  add column if not exists goods_cost_foreign numeric(14,2) not null default 0 check(goods_cost_foreign>=0);
 
+update public.warehouse_receipts set goods_cost_foreign=goods_cost where purchase_currency='NPR' and exchange_rate=1 and goods_cost_foreign=0 and goods_cost>0;
+
 create or replace function public.pos_receive_warehouse_stock_fx(
  p_company_id uuid,p_warehouse_id uuid,p_product_id uuid,p_quantity numeric,
  p_supplier_name text default null,p_origin_country text default 'China',p_invoice_reference text default null,
