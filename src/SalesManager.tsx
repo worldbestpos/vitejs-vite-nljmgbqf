@@ -79,7 +79,13 @@ export default function SalesManager({ companyId, branchId, currency }: Props) {
 
   const locale = ne ? 'ne-NP' : 'en-IN';
 
-  const [tab, setTab] = useState<'new' | 'history'>('new');
+  const [tab, setTab] = useState<'new' | 'history' | 'cash-close'>('new');
+  const [cashExpected, setCashExpected] = useState(0);
+  const [cashCounted, setCashCounted] = useState('');
+  const [cashNotes, setCashNotes] = useState('');
+  const [cashClosing, setCashClosing] = useState<any>(null);
+  const [cashCloseLoading, setCashCloseLoading] = useState(false);
+  const [cashCloseSaving, setCashCloseSaving] = useState(false);
   const [products, setProducts] = useState<Product[]>([]);
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [cart, setCart] = useState<CartItem[]>([]);
@@ -226,6 +232,35 @@ export default function SalesManager({ companyId, branchId, currency }: Props) {
   useEffect(() => {
     loadData();
   }, [companyId, branchId]);
+
+  async function loadCashClosing() {
+    setCashCloseLoading(true); setError('');
+    try {
+      const now = new Date(), start = new Date(now.getFullYear(),now.getMonth(),now.getDate()), end = new Date(now.getFullYear(),now.getMonth(),now.getDate()+1);
+      const businessDate = `${start.getFullYear()}-${String(start.getMonth()+1).padStart(2,'0')}-${String(start.getDate()).padStart(2,'0')}`;
+      const [{data:rows,error:salesError},{data:closing,error:closingError}] = await Promise.all([
+        supabase.from('sales').select('paid_amount,payment_method,status').eq('company_id',companyId).eq('branch_id',branchId).gte('sale_date',start.toISOString()).lt('sale_date',end.toISOString()),
+        supabase.from('daily_cash_closings').select('*').eq('company_id',companyId).eq('branch_id',branchId).eq('business_date',businessDate).order('created_at',{ascending:false}).limit(1).maybeSingle()
+      ]);
+      if(salesError)throw salesError;if(closingError)throw closingError;
+      setCashExpected((rows||[]).reduce((sum:number,sale:any)=>['cancelled','void','draft'].includes(String(sale.status||'').toLowerCase())?sum:String(sale.payment_method||'').toLowerCase()==='cash'?sum+Number(sale.paid_amount||0):sum,0));
+      setCashClosing(closing||null);setCashCounted(closing?String(closing.counted_cash):'');setCashNotes(closing?.notes||'');
+    }catch(err:any){setError(err.message||tr('Unable to load cash closing.','नगद मिलान लोड गर्न सकिएन।'));}
+    finally{setCashCloseLoading(false);}
+  }
+  useEffect(()=>{if(tab==='cash-close')void loadCashClosing();},[tab,companyId,branchId]);
+  async function saveCashClosing(){
+    const counted=Number(cashCounted);
+    if(cashCounted.trim()===''||!Number.isFinite(counted)||counted<0){setError(tr('Enter a valid counted cash amount.','गनेको नगद रकम सही लेख्नुहोस्।'));return;}
+    setCashCloseSaving(true);setError('');setMessage('');
+    try{
+      const {data:authData,error:authError}=await supabase.auth.getUser();if(authError)throw authError;if(!authData.user)throw new Error(tr('Please sign in again.','कृपया फेरि लगइन गर्नुहोस्।'));
+      const now=new Date(),businessDate=`${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`;
+      const {error:saveError}=await supabase.from('daily_cash_closings').upsert({company_id:companyId,branch_id:branchId,business_date:businessDate,staff_user_id:authData.user.id,expected_cash:cashExpected,counted_cash:counted,notes:cashNotes.trim()||null},{onConflict:'company_id,branch_id,business_date,staff_user_id'});
+      if(saveError)throw saveError;setMessage(tr('Daily cash closing saved.','आजको नगद मिलान सुरक्षित भयो।'));await loadCashClosing();
+    }catch(err:any){setError(err.message||tr('Could not save cash closing.','नगद मिलान सुरक्षित गर्न सकिएन।'));}
+    finally{setCashCloseSaving(false);}
+  }
 
   const filteredProducts = useMemo(() => {
     const term = search.toLowerCase().trim();
@@ -1103,6 +1138,26 @@ export default function SalesManager({ companyId, branchId, currency }: Props) {
             </section>
           </div>
         </>
+      )}
+
+      {!loading && tab === 'cash-close' && (
+        <section style={styles.panel}>
+          <h3 style={{marginTop:0}}>{tr('Daily Cash Closing','दैनिक नगद मिलान')}</h3>
+          <p style={styles.muted}>{tr('Compare today’s cash sales with the physical cash in the drawer. Bank, card and wallet payments are excluded.','आजको नगद बिक्री र क्यास ड्रअरमा भएको नगद तुलना गर्नुहोस्। बैंक, कार्ड र वालेट समावेश हुँदैन।')}</p>
+          {cashCloseLoading?<p style={styles.muted}>{tr('Loading cash figures…','नगद विवरण लोड हुँदैछ…')}</p>:<>
+            <div style={styles.grid}>
+              <div style={styles.product}><span style={styles.muted}>{tr('Expected cash','अपेक्षित नगद')}</span><strong style={{fontSize:22}}>{money(cashExpected)}</strong></div>
+              <div style={styles.product}><span style={styles.muted}>{tr('Counted cash','गनेको नगद')}</span><strong style={{fontSize:22}}>{cashCounted===''?'—':money(Number(cashCounted))}</strong></div>
+              <div style={styles.product}><span style={styles.muted}>{tr('Difference','फरक')}</span><strong style={{fontSize:22,color:cashCounted===''?'#64748b':Number(cashCounted)-cashExpected<0?'#dc2626':'#15803d'}}>{cashCounted===''?'—':money(Number(cashCounted)-cashExpected)}</strong></div>
+            </div>
+            <div style={{display:'grid',gap:12,maxWidth:520,marginTop:18}}>
+              <label style={styles.label}>{tr('Cash physically counted','वास्तवमा गनेको नगद')}<input type="number" min="0" step="0.01" value={cashCounted} onChange={e=>setCashCounted(e.target.value)} style={styles.input}/></label>
+              <label style={styles.label}>{tr('Notes (optional)','कैफियत (ऐच्छिक)')}<textarea value={cashNotes} onChange={e=>setCashNotes(e.target.value)} rows={3} style={styles.input}/></label>
+              {cashClosing&&<p style={styles.muted}>{tr('Last saved','अन्तिम सुरक्षित समय')}: {new Date(cashClosing.created_at).toLocaleString(locale)}</p>}
+              <button style={styles.goldButton} disabled={cashCloseSaving} onClick={saveCashClosing}>{cashCloseSaving?tr('Saving…','सुरक्षित हुँदैछ…'):tr('Save Daily Closing','दैनिक मिलान सुरक्षित गर्नुहोस्')}</button>
+            </div>
+          </>}
+        </section>
       )}
 
       {!loading && tab === 'history' && (
