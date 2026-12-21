@@ -16,6 +16,7 @@ import PlatformOwnerDashboard from './PlatformOwnerDashboard';
 import ShopProfileSettings from './ShopProfileSettings';
 import ShopStaffManager from './ShopStaffManager';
 import StaffEarningsManager from './StaffEarningsManager';
+import StaffAttendanceManager from './StaffAttendanceManager';
 import { supabase } from './supabase';
 import { useLanguage } from './i18n';
 
@@ -63,6 +64,7 @@ const menu = [
   { name: 'Shop Profile', icon: '🏪', group: 'SYSTEM' },
   { name: 'Staff & Permissions', icon: '♙', group: 'SYSTEM' },
   { name: 'Staff Earnings', icon: '₹', group: 'FINANCE' },
+  { name: 'Attendance', icon: '◷', group: 'PEOPLE' },
   { name: 'Settings', icon: '⚙', group: 'SYSTEM' },
 ];
 
@@ -97,6 +99,7 @@ function canAccessMenuItem(name: string, role: string, permissions: string[]) {
     'Shop Profile': ['settings.manage'], Settings: ['settings.manage'],
     'Staff & Permissions': [],
     'Staff Earnings': ['staff.finance.view', 'staff.finance.manage'],
+    Attendance: ['attendance.view', 'attendance.manage'],
   };
   return (required[name] ?? []).some(permission => permissions.includes(permission));
 }
@@ -593,7 +596,7 @@ useEffect(() => {
               </div>
 
               <h2>
-                {page === 'Shop Profile' || page === 'Staff & Permissions' || page === 'Staff Earnings' ? page : t(page.toLowerCase() as TranslationKey)}
+                {page === 'Shop Profile' || page === 'Staff & Permissions' || page === 'Staff Earnings' || page === 'Attendance' ? page : t(page.toLowerCase() as TranslationKey)}
               </h2>
             </div>
           </div>
@@ -711,6 +714,8 @@ useEffect(() => {
             <ShopStaffManager companyId={workspace.companyId} />
           ) : page === 'Staff Earnings' ? (
             <StaffEarningsManager companyId={workspace.companyId} currency={workspace.currency} role={workspace.role} canManage={workspace.permissions.includes("staff.finance.manage")} />
+          ) : page === 'Attendance' ? (
+            <StaffAttendanceManager companyId={workspace.companyId} branchId={workspace.branchId} branchName={workspace.branchName} isOwner={workspace.role === 'owner'} />
           ) : page === 'Shop Profile' ? (
             <ShopProfileSettings
               companyId={workspace.companyId}
