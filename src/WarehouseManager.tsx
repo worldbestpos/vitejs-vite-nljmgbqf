@@ -116,7 +116,6 @@ export default function WarehouseManager({ companyId, branchId, currency }: Prop
   }
 
   const productName = (id: string) => products.find(p => p.id === id)?.product_name || 'Unknown product';
-  const available = (product: string) => stock.find(s => s.warehouse_id === warehouseId && s.product_id === product);
 
   return <div style={{ display: 'grid', gap: 18, color: 'var(--drg-text,#e8f3ed)' }}>
     <div><div style={{ color: '#16a36a', fontSize: 11, fontWeight: 800, letterSpacing: 1.5 }}>IMPORTS · CENTRAL STOCK · DISPATCH</div>
