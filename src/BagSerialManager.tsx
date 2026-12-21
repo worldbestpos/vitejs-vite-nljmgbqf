@@ -103,6 +103,17 @@ export default function BagSerialManager({companyId,branchId,canProcessReturns=f
   }catch(e){setError(e instanceof Error?e.message:'Could not process customer return.');}finally{setSaving(false);}
  }
 
+ async function completePendingRefund(returnId:string){
+  if(!canProcessReturns)return;setSaving(true);setError('');setMessage('');
+  try{
+   const {data,error}=await supabase.rpc('pos_complete_bag_return_refund',{p_company_id:companyId,p_return_id:returnId,p_payment_method:refundMethod,p_reference_number:null});
+   if(error)throw error;
+   setMessage('Refund paid and recorded in shop payments: '+Number(data.amount||0).toLocaleString()+'.');
+   const {data:history,error:historyError}=await supabase.from('bag_unit_returns').select('id,return_reason,item_condition,restocked,refund_amount,refund_status,created_at').eq('company_id',companyId).eq('bag_unit_id',selectedId).order('created_at',{ascending:false});
+   if(historyError)throw historyError;setReturnEvents((history||[]) as ReturnEvent[]);
+  }catch(e){setError(e instanceof Error?e.message:'Could not complete refund.');}finally{setSaving(false);}
+ }
+
  async function recordService(eventType:'damage_reported'|'repair_started'|'repair_completed'|'write_off'){
   if(!selected)return;setSaving(true);setError('');setMessage('');
   try{const {data,error}=await supabase.rpc('pos_record_bag_service_event',{p_company_id:companyId,p_unit_id:selected.id,p_event_type:eventType,p_issue_category:issueCategory||null,p_description:serviceDescription||null,p_service_provider:serviceProvider||null,p_repair_cost:eventType==='repair_completed'?Number(repairCost||0):0,p_warranty_until:warrantyUntil||null});if(error)throw error;setMessage('Service record saved. '+selected.serial_code+' status: '+data.new_status+'.');setServiceDescription('');await load();const {data:history}=await supabase.from('bag_unit_service_events').select('id,event_type,issue_category,description,service_provider,repair_cost,warranty_until,event_date').eq('company_id',companyId).eq('bag_unit_id',selected.id).order('event_date',{ascending:false});setServiceEvents((history||[]) as ServiceEvent[]);}catch(e){setError(e instanceof Error?e.message:'Could not save service record.');}finally{setSaving(false);}
@@ -216,7 +227,7 @@ export default function BagSerialManager({companyId,branchId,canProcessReturns=f
   </section>}
   {selected&&returnEvents.length>0&&<section style={base}>
    <h3 style={{marginTop:0}}>Return history — {selected.serial_code}</h3>
-   {returnEvents.map(ev=><div key={ev.id} style={{padding:'8px 0',borderTop:'1px solid #315641',fontSize:12}}><b>{ev.item_condition==='resellable'?'Restocked':'Damaged return'}</b> · {new Date(ev.created_at).toLocaleString()}<div>{ev.return_reason} · Refund {Number(ev.refund_amount).toLocaleString()} · {ev.refund_status.replace(/_/g,' ')}</div></div>)}
+   {returnEvents.map(ev=><div key={ev.id} style={{padding:'8px 0',borderTop:'1px solid #315641',fontSize:12}}><b>{ev.item_condition==='resellable'?'Restocked':'Damaged return'}</b> · {new Date(ev.created_at).toLocaleString()}<div>{ev.return_reason} · Refund {Number(ev.refund_amount).toLocaleString()} · {ev.refund_status.replace(/_/g,' ')}</div>{canProcessReturns&&ev.refund_status==='pending'&&Number(ev.refund_amount)>0?<button disabled={saving} onClick={()=>void completePendingRefund(ev.id)} style={{...button,marginTop:6,background:'#187a48'}}>Mark refund paid ({refundMethod})</button>:null}</div>)}
   </section>}
   {selected&&<section style={base}>
    <h3 style={{marginTop:0}}>Damage, repair & warranty — {selected.serial_code}</h3>
