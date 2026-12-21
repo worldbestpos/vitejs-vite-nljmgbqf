@@ -5,7 +5,7 @@ type Product = { id: string; product_name: string; sku: string | null; purchase_
 type Warehouse = { id: string; warehouse_name: string; branch_id: string };
 type Branch = { id: string; branch_name: string };
 type Stock = { id: string; warehouse_id: string; product_id: string; quantity_on_hand: number; quantity_reserved: number; average_cost: number };
-type Receipt = { id: string; product_id: string; warehouse_id: string; supplier_name: string | null; origin_country: string; invoice_reference: string | null; quantity: number; total_landed_cost: number; landed_unit_cost: number; received_at: string };
+type Receipt = { id: string; product_id: string; warehouse_id: string; supplier_name: string | null; origin_country: string; invoice_reference: string | null; quantity: number; total_landed_cost: number; landed_unit_cost: number; purchase_currency:string; exchange_rate:number; goods_cost_foreign:number; received_at: string };
 
 type Props = { companyId: string; branchId: string; currency: string };
 
@@ -24,6 +24,8 @@ export default function WarehouseManager({ companyId, branchId, currency }: Prop
   const [origin, setOrigin] = useState('China');
   const [invoice, setInvoice] = useState('');
   const [costs, setCosts] = useState(initialCosts);
+  const [purchaseCurrency, setPurchaseCurrency] = useState('CNY');
+  const [exchangeRate, setExchangeRate] = useState('0');
   const [notes, setNotes] = useState('');
   const [destination, setDestination] = useState(branchId);
   const [sourceBranch, setSourceBranch] = useState('');
@@ -39,7 +41,7 @@ export default function WarehouseManager({ companyId, branchId, currency }: Prop
   const warehouseBranchId = warehouses.find(w => w.id === warehouseId)?.branch_id || branchId;
   const shopBranches = branches.filter(b => b.id !== warehouseBranchId);
   const money = (n: number) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: currency || 'NPR', maximumFractionDigits: 2 }).format(Number(n || 0));
-  const totalCost = useMemo(() => Object.values(costs).reduce((sum, v) => sum + Math.max(0, Number(v) || 0), 0), [costs]);
+  const totalCost = useMemo(() => Math.max(0,Number(costs.goods)||0)*Math.max(0,Number(exchangeRate)||0)+Object.entries(costs).filter(([key])=>key!=='goods').reduce((sum,[,v])=>sum+Math.max(0,Number(v)||0),0), [costs,exchangeRate]);
   const unitCost = Number(quantity) > 0 ? totalCost / Number(quantity) : 0;
 
   async function load() {
@@ -49,7 +51,7 @@ export default function WarehouseManager({ companyId, branchId, currency }: Prop
       supabase.from('warehouses').select('id,warehouse_name,branch_id').eq('company_id', companyId).eq('is_active', true).order('warehouse_name'),
       supabase.from('branches').select('id,branch_name').eq('company_id', companyId).eq('is_active', true).order('branch_name'),
       supabase.from('warehouse_inventory').select('id,warehouse_id,product_id,quantity_on_hand,quantity_reserved,average_cost').eq('company_id', companyId),
-      supabase.from('warehouse_receipts').select('id,product_id,warehouse_id,supplier_name,origin_country,invoice_reference,quantity,total_landed_cost,landed_unit_cost,received_at').eq('company_id', companyId).order('received_at', { ascending: false }).limit(100),
+      supabase.from('warehouse_receipts').select('id,product_id,warehouse_id,supplier_name,origin_country,invoice_reference,quantity,total_landed_cost,landed_unit_cost,purchase_currency,exchange_rate,goods_cost_foreign,received_at').eq('company_id', companyId).order('received_at', { ascending: false }).limit(100),
     ]);
     const failed = [p,w,b,s,r].find(x => x.error);
     if (failed?.error) setError(failed.error.message);
@@ -72,17 +74,19 @@ export default function WarehouseManager({ companyId, branchId, currency }: Prop
     e.preventDefault(); setSaving(true); setError(''); setNotice('');
     try {
       if (!warehouseId || !productId || Number(quantity) <= 0) throw new Error('Choose a warehouse, product and quantity greater than zero.');
-      const { data, error: rpcError } = await supabase.rpc('pos_receive_warehouse_stock', {
+      if (Number(exchangeRate) <= 0) throw new Error('Enter a valid exchange rate for the purchase currency.');
+      const { data, error: rpcError } = await supabase.rpc('pos_receive_warehouse_stock_fx', {
         p_company_id: companyId, p_warehouse_id: warehouseId, p_product_id: productId,
         p_quantity: Number(quantity), p_supplier_name: supplier || null, p_origin_country: origin,
-        p_invoice_reference: invoice || null, p_goods_cost: Number(costs.goods) || 0,
+        p_invoice_reference: invoice || null, p_goods_cost_foreign: Number(costs.goods) || 0,
+        p_purchase_currency: purchaseCurrency, p_exchange_rate: Number(exchangeRate),
         p_freight_cost: Number(costs.freight) || 0, p_customs_cost: Number(costs.customs) || 0,
         p_clearance_cost: Number(costs.clearance) || 0, p_local_transport_cost: Number(costs.transport) || 0,
         p_other_cost: Number(costs.other) || 0, p_received_at: new Date().toISOString(), p_notes: notes || null,
       });
       if (rpcError) throw rpcError;
       setNotice('Import received. Warehouse stock and weighted landed cost updated. Unit cost: ' + money(Number(data?.landed_unit_cost || 0)));
-      setQuantity('1'); setSupplier(''); setInvoice(''); setCosts(initialCosts); setNotes('');
+      setQuantity('1'); setSupplier(''); setInvoice(''); setCosts(initialCosts); setPurchaseCurrency('CNY'); setExchangeRate('0'); setNotes('');
       await load();
     } catch (e) { setError(e instanceof Error ? e.message : 'Could not receive import.'); }
     finally { setSaving(false); }
@@ -145,12 +149,14 @@ export default function WarehouseManager({ companyId, branchId, currency }: Prop
           <Field label="Supplier / factory"><input value={supplier} onChange={e => setSupplier(e.target.value)} placeholder="China supplier name" style={field}/></Field>
           <Field label="Origin country"><input value={origin} onChange={e => setOrigin(e.target.value)} style={field}/></Field>
           <Field label="Invoice / shipment reference"><input value={invoice} onChange={e => setInvoice(e.target.value)} style={field}/></Field>
-          <Field label="Goods purchase cost"><input type="number" min="0" step="0.01" value={costs.goods} onChange={e => setCosts(v => ({...v,goods:e.target.value}))} style={field}/></Field>
-          <Field label="International freight"><input type="number" min="0" step="0.01" value={costs.freight} onChange={e => setCosts(v => ({...v,freight:e.target.value}))} style={field}/></Field>
-          <Field label="Customs / tax"><input type="number" min="0" step="0.01" value={costs.customs} onChange={e => setCosts(v => ({...v,customs:e.target.value}))} style={field}/></Field>
-          <Field label="Clearance / agent"><input type="number" min="0" step="0.01" value={costs.clearance} onChange={e => setCosts(v => ({...v,clearance:e.target.value}))} style={field}/></Field>
-          <Field label="China / Nepal local transport"><input type="number" min="0" step="0.01" value={costs.transport} onChange={e => setCosts(v => ({...v,transport:e.target.value}))} style={field}/></Field>
-          <Field label="Other landed costs"><input type="number" min="0" step="0.01" value={costs.other} onChange={e => setCosts(v => ({...v,other:e.target.value}))} style={field}/></Field>
+          <Field label="Purchase currency"><select value={purchaseCurrency} onChange={e=>{setPurchaseCurrency(e.target.value);setExchangeRate(e.target.value===currency?'1':'0');}} style={field}><option value="CNY">CNY · Chinese Yuan</option><option value="NPR">NPR · Nepalese Rupee</option><option value="USD">USD · US Dollar</option><option value="INR">INR · Indian Rupee</option></select></Field>
+          <Field label={'Exchange rate ('+currency+' per 1 '+purchaseCurrency+')'}><input required type="number" min="0.000001" step="0.000001" value={exchangeRate} onChange={e=>setExchangeRate(e.target.value)} style={field}/></Field>
+          <Field label={'Goods purchase cost ('+purchaseCurrency+')'}><input type="number" min="0" step="0.01" value={costs.goods} onChange={e => setCosts(v => ({...v,goods:e.target.value}))} style={field}/></Field>
+          <Field label={'International freight ('+currency+')'}><input type="number" min="0" step="0.01" value={costs.freight} onChange={e => setCosts(v => ({...v,freight:e.target.value}))} style={field}/></Field>
+          <Field label={'Customs / tax ('+currency+')'}><input type="number" min="0" step="0.01" value={costs.customs} onChange={e => setCosts(v => ({...v,customs:e.target.value}))} style={field}/></Field>
+          <Field label={'Clearance / agent ('+currency+')'}><input type="number" min="0" step="0.01" value={costs.clearance} onChange={e => setCosts(v => ({...v,clearance:e.target.value}))} style={field}/></Field>
+          <Field label={'China / Nepal local transport ('+currency+')'}><input type="number" min="0" step="0.01" value={costs.transport} onChange={e => setCosts(v => ({...v,transport:e.target.value}))} style={field}/></Field>
+          <Field label={'Other landed costs ('+currency+')'}><input type="number" min="0" step="0.01" value={costs.other} onChange={e => setCosts(v => ({...v,other:e.target.value}))} style={field}/></Field>
         </div>
         <div style={{ padding: 14, borderRadius: 10, background: 'rgba(22,163,106,.12)', display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
           <span>Total landed cost <strong>{money(totalCost)}</strong></span><span>Cost per unit <strong>{money(unitCost)}</strong></span>
@@ -172,7 +178,7 @@ export default function WarehouseManager({ companyId, branchId, currency }: Prop
         <button disabled={saving || !warehouses.length || (transferMode !== 'warehouse-to-shop' && (!sourceBranch || (transferMode === 'shop-to-shop' && (!destination || destination === sourceBranch))))} style={primary}>{saving ? 'Transferring…' : 'Confirm stock transfer'}</button>
       </form>}
       {tab === 'stock' && <div style={panel}><h3 style={{marginTop:0}}>Current warehouse stock</h3>{stock.filter(s => s.warehouse_id === warehouseId).length ? <div style={{overflowX:'auto'}}><table style={{width:'100%',borderCollapse:'collapse'}}><thead><tr><th style={th}>Product</th><th style={th}>On hand</th><th style={th}>Reserved</th><th style={th}>Available</th><th style={th}>Average landed cost</th><th style={th}>Stock value</th></tr></thead><tbody>{stock.filter(s => s.warehouse_id === warehouseId).map(s => <tr key={s.id}><td style={td}>{productName(s.product_id)}</td><td style={td}>{Number(s.quantity_on_hand).toLocaleString()}</td><td style={td}>{Number(s.quantity_reserved).toLocaleString()}</td><td style={td}>{(Number(s.quantity_on_hand)-Number(s.quantity_reserved)).toLocaleString()}</td><td style={td}>{money(Number(s.average_cost))}</td><td style={td}>{money(Number(s.quantity_on_hand)*Number(s.average_cost))}</td></tr>)}</tbody></table></div> : <p>No stock received in this warehouse yet.</p>}</div>}
-      {tab === 'history' && <div style={panel}><h3 style={{marginTop:0}}>Recent import receipts</h3>{receipts.length ? <div style={{overflowX:'auto'}}><table style={{width:'100%',borderCollapse:'collapse'}}><thead><tr><th style={th}>Date</th><th style={th}>Product</th><th style={th}>Supplier</th><th style={th}>Qty</th><th style={th}>Landed total</th><th style={th}>Per unit</th></tr></thead><tbody>{receipts.map(r => <tr key={r.id}><td style={td}>{new Date(r.received_at).toLocaleDateString()}</td><td style={td}>{productName(r.product_id)}</td><td style={td}>{r.supplier_name || '—'}</td><td style={td}>{Number(r.quantity).toLocaleString()}</td><td style={td}>{money(Number(r.total_landed_cost))}</td><td style={td}>{money(Number(r.landed_unit_cost))}</td></tr>)}</tbody></table></div> : <p>No import receipts recorded yet.</p>}</div>}
+      {tab === 'history' && <div style={panel}><h3 style={{marginTop:0}}>Recent import receipts</h3>{receipts.length ? <div style={{overflowX:'auto'}}><table style={{width:'100%',borderCollapse:'collapse'}}><thead><tr><th style={th}>Date</th><th style={th}>Product</th><th style={th}>Supplier</th><th style={th}>Qty</th><th style={th}>Goods purchase</th><th style={th}>Exchange rate</th><th style={th}>Landed total ({currency})</th><th style={th}>Per unit</th></tr></thead><tbody>{receipts.map(r => <tr key={r.id}><td style={td}>{new Date(r.received_at).toLocaleDateString()}</td><td style={td}>{productName(r.product_id)}</td><td style={td}>{r.supplier_name || '—'}</td><td style={td}>{Number(r.quantity).toLocaleString()}</td><td style={td}>{r.purchase_currency} {Number(r.goods_cost_foreign).toLocaleString()}</td><td style={td}>{Number(r.exchange_rate).toLocaleString()}</td><td style={td}>{money(Number(r.total_landed_cost))}</td><td style={td}>{money(Number(r.landed_unit_cost))}</td></tr>)}</tbody></table></div> : <p>No import receipts recorded yet.</p>}</div>}
     </>}
   </div>;
 }
