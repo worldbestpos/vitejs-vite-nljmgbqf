@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type CSSProperties } from 'react';
 import { supabase } from './supabase';
 
 type AttendanceRow = {
@@ -19,7 +19,7 @@ type Props = {
   isOwner: boolean;
 };
 
-const panel: React.CSSProperties = { background: 'var(--panel, #fff)', border: '1px solid var(--border, #e5e7eb)', borderRadius: 16, padding: 18 };
+const panel: CSSProperties = { background: 'var(--panel, #fff)', border: '1px solid var(--border, #e5e7eb)', borderRadius: 16, padding: 18 };
 const muted: React.CSSProperties = { color: 'var(--muted, #718096)', fontSize: 13 };
 const button: React.CSSProperties = { border: 0, borderRadius: 10, padding: '11px 16px', fontWeight: 700, cursor: 'pointer', background: '#16834b', color: '#fff' };
 const tableCell: React.CSSProperties = { padding: '11px 10px', borderBottom: '1px solid var(--border, #e5e7eb)', textAlign: 'left', whiteSpace: 'nowrap' };
