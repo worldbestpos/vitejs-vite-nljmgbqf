@@ -704,7 +704,6 @@ useEffect(() => {
               companyId={workspace.companyId}
               branchId={workspace.branchId}
               currency={workspace.currency}
-              isOwner={workspace.role === 'owner'}
               canManage={workspace.role === 'owner' || workspace.permissions.includes('expenses.manage')}
             />
           ) : page === 'Reports' ? (
