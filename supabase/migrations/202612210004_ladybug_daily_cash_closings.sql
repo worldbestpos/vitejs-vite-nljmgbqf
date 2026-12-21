@@ -45,3 +45,25 @@ create policy "Staff can create own cash closings"
         and cm.is_active = true
     )
   );
+
+drop policy if exists "Staff can update own cash closings" on public.daily_cash_closings;
+create policy "Staff can update own cash closings"
+  on public.daily_cash_closings for update to authenticated
+  using (
+    staff_user_id = auth.uid()
+    and exists (
+      select 1 from public.company_members cm
+      where cm.company_id = daily_cash_closings.company_id
+        and cm.user_id = auth.uid()
+        and cm.is_active = true
+    )
+  )
+  with check (
+    staff_user_id = auth.uid()
+    and exists (
+      select 1 from public.company_members cm
+      where cm.company_id = daily_cash_closings.company_id
+        and cm.user_id = auth.uid()
+        and cm.is_active = true
+    )
+  );
