@@ -8,7 +8,7 @@ type BagUnit = { id: string; product_id: string; serial_code: string; location_t
 type Sale = { id: string; bill_number: string; sale_date: string };
 type ServiceEvent = {id:string;event_type:string;issue_category:string|null;description:string|null;service_provider:string|null;repair_cost:number;warranty_until:string|null;event_date:string};
 type ReturnEvent = {id:string;return_reason:string;item_condition:string;restocked:boolean;refund_amount:number;refund_status:string;created_at:string};
-type Props = { companyId: string; branchId: string };
+type Props = { companyId: string; branchId: string; canProcessReturns?: boolean };
 
 const code39: Record<string,string> = {
  '0':'nnnwwnwnn','1':'wnnwnnnnw','2':'nnwwnnnnw','3':'wnwwnnnnn','4':'nnnwwnnnw','5':'wnnwwnnnn','6':'nnwwwnnnn','7':'nnnwnnwnw','8':'wnnwnnwnn','9':'nnwwnnwnn',
@@ -30,7 +30,7 @@ const base: CSSProperties = { color:'#e8f5ed', background:'#07150f', border:'1px
 const field: CSSProperties = { width:'100%', boxSizing:'border-box', padding:'10px 12px', borderRadius:8, border:'1px solid #355c45', background:'#0d2117', color:'#f2fff6' };
 const button: CSSProperties = { border:0, borderRadius:8, padding:'10px 14px', background:'#16834d', color:'#fff', fontWeight:700, cursor:'pointer' };
 
-export default function BagSerialManager({companyId,branchId}:Props) {
+export default function BagSerialManager({companyId,branchId,canProcessReturns=false}:Props) {
  const [products,setProducts]=useState<Product[]>([]);
  const [branches,setBranches]=useState<Branch[]>([]);
  const [warehouses,setWarehouses]=useState<Warehouse[]>([]);
@@ -201,7 +201,7 @@ export default function BagSerialManager({companyId,branchId}:Props) {
     </div>
    </section>
   </div>
-  {selected&&selected.status==='sold'&&<section style={base}>
+  {selected&&selected.status==='sold'&&canProcessReturns&&<section style={base}>
    <h3 style={{marginTop:0}}>Customer return — {selected.serial_code}</h3>
    <p style={{fontSize:12,color:'#a9c7b5'}}>This bag is linked to its original bill. Processing a return updates the shop stock, return history and refund ledger together.</p>
    <label style={{display:'block',fontSize:12}}>Return reason</label>
