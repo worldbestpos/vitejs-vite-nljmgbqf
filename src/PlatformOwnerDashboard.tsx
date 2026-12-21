@@ -252,9 +252,9 @@ export default function PlatformOwnerDashboard({
   return (
     <div className="platform-page">
       <header className="platform-header">
-        <div className="platform-brand-mark">DR</div>
+        <div className="platform-brand-mark">LB</div>
         <div className="platform-heading-copy">
-          <span className="platform-eyebrow">D.R GLOBAL BUSINESS SUITE</span>
+          <span className="platform-eyebrow">LADYBUG BAGS STORE</span>
           <h1>Platform Owner</h1>
           <p>Manage every shop, its business profile, reports and staff access.</p>
         </div>
@@ -366,7 +366,7 @@ export default function PlatformOwnerDashboard({
         </section>
       )}
 
-      <footer className="platform-footer">D.R GLOBAL BUSINESS SUITE <span>Platform administration · {shops.length} shop(s)</span></footer>
+      <footer className="platform-footer">LADYBUG BAGS STORE <span>Platform administration · {shops.length} shop(s)</span></footer>
     </div>
   );
 }
