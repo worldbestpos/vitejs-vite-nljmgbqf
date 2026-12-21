@@ -102,6 +102,10 @@ export default function SalesManager({ companyId, branchId, currency }: Props) {
   const [message, setMessage] = useState('');
   const [lastBill, setLastBill] = useState<any>(null);
   const [selectedSale, setSelectedSale] = useState<Sale | null>(null);
+  const [pendingSerialSale, setPendingSerialSale] = useState<{id:string;bill_number:string;items:{product_id:string;product_name:string;quantity:number}[]}|null>(null);
+  const [serialScan, setSerialScan] = useState('');
+  const [serialAssigned, setSerialAssigned] = useState<Record<string,number>>({});
+  const [serialSaving, setSerialSaving] = useState(false);
 
   const [showCustomerForm, setShowCustomerForm] = useState(false);
   const [newCustomerName, setNewCustomerName] = useState('');
@@ -526,6 +530,9 @@ export default function SalesManager({ companyId, branchId, currency }: Props) {
         items: [...cart],
         date: new Date().toISOString(),
       });
+      setPendingSerialSale({id:data.sale_id,bill_number:data.bill_number,items:cart.map(item=>({product_id:item.product.id,product_name:item.product.product_name,quantity:item.quantity}))});
+      setSerialAssigned({});
+      setSerialScan('');
 
       setCart([]);
       setCustomerId('');
@@ -546,6 +553,32 @@ export default function SalesManager({ companyId, branchId, currency }: Props) {
     } finally {
       setSaving(false);
     }
+  }
+
+
+  async function assignScannedSerial() {
+    if (!pendingSerialSale || !serialScan.trim()) return;
+    setSerialSaving(true); setError('');
+    try {
+      const code = serialScan.trim();
+      const {data:unit,error:lookupError} = await supabase.from('bag_units')
+        .select('id,product_id,serial_code').eq('company_id',companyId).eq('branch_id',branchId)
+        .eq('serial_code',code).eq('status','in_stock').maybeSingle();
+      if (lookupError) throw lookupError;
+      if (!unit) throw new Error('Serial not found at this shop, or it has already been sold/transferred.');
+      const saleItem = pendingSerialSale.items.find(item=>item.product_id===unit.product_id);
+      if (!saleItem) throw new Error('This bag product is not included on bill '+pendingSerialSale.bill_number+'.');
+      const {count,error:countError}=await supabase.from('bag_units').select('id',{count:'exact',head:true})
+        .eq('company_id',companyId).eq('sale_id',pendingSerialSale.id).eq('product_id',unit.product_id).eq('status','sold');
+      if(countError)throw countError;
+      if((count||0)>=saleItem.quantity)throw new Error('All units of this product on this bill already have serials assigned.');
+      const {error:assignError}=await supabase.rpc('pos_mark_bag_unit_sold',{p_company_id:companyId,p_unit_id:unit.id,p_sale_id:pendingSerialSale.id});
+      if(assignError)throw assignError;
+      setSerialAssigned(current=>({...current,[unit.product_id]:(current[unit.product_id]||0)+1}));
+      setSerialScan('');
+      setMessage('Serial '+unit.serial_code+' assigned to '+pendingSerialSale.bill_number+'.');
+    } catch(err:any) { setError(err.message||'Could not assign this bag serial.'); }
+    finally { setSerialSaving(false); }
   }
 
   async function openSale(sale: Sale) {
@@ -855,10 +888,23 @@ export default function SalesManager({ companyId, branchId, currency }: Props) {
                   </div>
                 </div>
 
+
                 <button style={styles.goldButton} onClick={() => printReceipt(lastBill)}>
                   {tr('Print Receipt', 'रसिद प्रिन्ट गर्नुहोस्')}
                 </button>
               </div>
+              {pendingSerialSale?.id===lastBill.sale_id && <div style={{marginTop:14,paddingTop:12,borderTop:'1px solid #e5e8ed'}}>
+                <b>Scan bag serials for this bill (optional)</b>
+                <div style={styles.muted}>Scan each physical bag barcode below. This links the bag to the completed sale without changing the bill total.</div>
+                <div style={{display:'flex',gap:8,marginTop:10,flexWrap:'wrap'}}>
+                  <input autoFocus value={serialScan} onChange={e=>setSerialScan(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();void assignScannedSerial();}}} placeholder="Scan serial barcode and press Enter" style={{...styles.input,flex:'1 1 220px'}}/>
+                  <button disabled={serialSaving||!serialScan.trim()} style={styles.button} onClick={()=>void assignScannedSerial()}>{serialSaving?'Saving…':'Assign serial'}</button>
+                </div>
+                <div style={{display:'grid',gap:5,marginTop:10}}>
+                  {pendingSerialSale.items.map(item=><div key={item.product_id} style={{display:'flex',justifyContent:'space-between',gap:8,fontSize:12}}><span>{item.product_name}</span><b>{serialAssigned[item.product_id]||0} / {item.quantity} scanned</b></div>)}
+                </div>
+                <button style={{...styles.secondaryButton,marginTop:8}} onClick={()=>setPendingSerialSale(null)}>Finish serial scanning</button>
+              </div>}
             </div>
           )}
 
