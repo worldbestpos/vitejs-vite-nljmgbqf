@@ -483,6 +483,7 @@ export default function ReportsManager({ companyId, branchId, currency, canViewA
   const [suppliers, setSuppliers] = useState<any[]>([]);
   const [quotes, setQuotes] = useState<any[]>([]);
   const [orders, setOrders] = useState<any[]>([]);
+  const [reportBranches, setReportBranches] = useState<{ id: string; branch_name: string }[]>([]);
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -512,6 +513,7 @@ export default function ReportsManager({ companyId, branchId, currency, canViewA
           .eq('is_active', true);
         if (branchesError) throw branchesError;
         reportBranchIds = (activeBranches || []).map((branch: { id: string }) => branch.id);
+        setReportBranches((activeBranches || []) as { id: string; branch_name: string }[]);
       }
       const start = new Date(`${from}T00:00:00`).toISOString();
       const end = new Date(`${to}T23:59:59.999`).toISOString();
@@ -592,6 +594,21 @@ export default function ReportsManager({ companyId, branchId, currency, canViewA
   const validSales = sales.filter(s =>
     !['cancelled', 'void', 'draft'].includes(String(s.status || '').toLowerCase())
   );
+
+  const branchPerformance = useMemo(() => reportBranches.map(branch => {
+    const branchSales = validSales.filter(sale => sale.branch_id === branch.id);
+    const branchSaleIds = new Set(branchSales.map(sale => sale.id));
+    const branchItems = saleItems.filter(item => item.branch_id === branch.id && branchSaleIds.has(item.sale_id));
+    const revenue = branchSales.reduce((sum, sale) => sum + Math.max(0, Number(sale.subtotal || 0) - Number(sale.discount_amount || 0)), 0);
+    const cost = branchItems.reduce((sum, item) => sum + Number(item.quantity || 0) * Number(item.unit_cost || 0), 0);
+    const branchExpenses = expenses.filter(item => item.branch_id === branch.id).reduce((sum, item) => sum + Number(item.amount || 0), 0);
+    const branchPurchases = purchases.filter(item => item.branch_id === branch.id).reduce((sum, item) => sum + Number(item.total_amount || 0), 0);
+    const branchStock = inventory.filter(item => item.branch_id === branch.id);
+    const stockUnits = branchStock.reduce((sum, item) => sum + Number(item.quantity_on_hand || 0), 0);
+    const stockValue = branchStock.reduce((sum, item) => sum + Number(item.quantity_on_hand || 0) * Number(item.average_cost || 0), 0);
+    const profit = revenue - cost - branchExpenses;
+    return { ...branch, sales: branchSales.reduce((sum, sale) => sum + Number(sale.total_amount || 0), 0), purchases: branchPurchases, expenses: branchExpenses, profit, loss: Math.max(0, -profit), stockUnits, stockValue };
+  }), [reportBranches, validSales, saleItems, expenses, purchases, inventory]);
 
   const totalSales = validSales.reduce(
     (sum, x) => sum + Number(x.total_amount || 0), 0
@@ -1213,6 +1230,30 @@ export default function ReportsManager({ companyId, branchId, currency, canViewA
         <>
           {tab === 'Overview' && (
             <>
+              {canViewAll && (
+                <section style={{ ...card, marginBottom: 16 }}>
+                  <h3 style={{ margin: '0 0 6px', fontSize: 17 }}>{tr('Location performance comparison', 'स्थानअनुसार व्यवसाय तुलना')}</h3>
+                  <p style={{ margin: '0 0 14px', color: '#8490a3', fontSize: 12 }}>{tr('Sales, purchases, expenses, estimated profit/loss and current stock by active location.', 'सक्रिय स्थानअनुसार बिक्री, खरिद, खर्च, अनुमानित नाफा/घाटा र हालको मौज्दात।')}</p>
+                  <div style={{ overflowX: 'auto' }}>
+                    <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 760, fontSize: 12 }}>
+                      <thead><tr>{['Location', 'Sales', 'Purchases', 'Expenses', 'Est. Profit / Loss', 'Stock Units', 'Stock Value'].map(label => <th key={label} style={th}>{tr(label, label)}</th>)}</tr></thead>
+                      <tbody>
+                        {branchPerformance.length === 0 ? <tr><td style={td} colSpan={7}>{tr('No active locations found.', 'कुनै सक्रिय स्थान भेटिएन।')}</td></tr> : branchPerformance.map(branch => <tr key={branch.id}>
+                          <td style={td}><strong>{branch.branch_name}</strong></td>
+                          <td style={td}>{money(branch.sales, currency, language)}</td>
+                          <td style={td}>{money(branch.purchases, currency, language)}</td>
+                          <td style={td}>{money(branch.expenses, currency, language)}</td>
+                          <td style={{ ...td, color: branch.profit >= 0 ? '#059669' : '#dc2626', fontWeight: 700 }}>{branch.profit >= 0 ? money(branch.profit, currency, language) : money(branch.loss, currency, language) + ' ' + tr('loss', 'घाटा')}</td>
+                          <td style={td}>{branch.stockUnits.toLocaleString(dateLocale)}</td>
+                          <td style={td}>{money(branch.stockValue, currency, language)}</td>
+                        </tr>)}
+                      </tbody>
+                    </table>
+                  </div>
+                  <small style={{ display: 'block', marginTop: 10, color: '#8490a3' }}>{tr('Profit/loss is an estimate: net sales revenue less recorded item cost and expenses. Purchases are shown separately and are not subtracted again.', 'नाफा/घाटा अनुमानित हो: खुद बिक्री रकमबाट सामानको रेकर्ड लागत र खर्च घटाइएको हो। खरिद छुट्टै देखाइएको छ र फेरि घटाइएको छैन।')}</small>
+                </section>
+              )}
+
               <div style={{
                 display: 'grid',
                 gridTemplateColumns: 'repeat(auto-fit,minmax(205px,1fr))',
