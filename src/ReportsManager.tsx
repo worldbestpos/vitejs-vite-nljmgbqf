@@ -19,6 +19,7 @@ type Tab =
   | 'Expenses'
   | 'Inventory'
   | 'Stock Loss'
+  | 'Staff Sales'
   | 'Outstanding';
 
 type Period = 'Today' | 'Week' | 'Month' | 'Year' | 'Custom';
@@ -480,6 +481,7 @@ export default function ReportsManager({ companyId, branchId, currency, canViewA
   const [expenses, setExpenses] = useState<any[]>([]);
   const [payments, setPayments] = useState<any[]>([]);
   const [stockLossMovements, setStockLossMovements] = useState<any[]>([]);
+  const [salesAttribution, setSalesAttribution] = useState<any[]>([]);
   const [inventory, setInventory] = useState<any[]>([]);
   const [customers, setCustomers] = useState<any[]>([]);
   const [suppliers, setSuppliers] = useState<any[]>([]);
@@ -589,6 +591,21 @@ export default function ReportsManager({ companyId, branchId, currency, canViewA
       setOrders(results[8].data || []);
       setPayments(results[9].data || []);
       setStockLossMovements(results[10].data || []);
+      const { data: attributionRows, error: attributionError } = await supabase
+        .from('sale_staff_attribution')
+        .select('sale_id, branch_id, staff_user_id, created_at')
+        .eq('company_id', companyId).in('branch_id', reportBranchIds)
+        .gte('created_at', start).lte('created_at', end);
+      if (attributionError) throw attributionError;
+      const staffIds = [...new Set((attributionRows || []).map((row: any) => row.staff_user_id).filter(Boolean))];
+      let staffProfiles: any[] = [];
+      if (staffIds.length) {
+        const { data: profileRows, error: profileError } = await supabase.from('profiles').select('id, full_name').in('id', staffIds);
+        if (profileError) throw profileError;
+        staffProfiles = profileRows || [];
+      }
+      const staffNames = new Map(staffProfiles.map((profile: any) => [profile.id, profile.full_name || 'Staff member']));
+      setSalesAttribution((attributionRows || []).map((row: any) => ({ ...row, staff_name: staffNames.get(row.staff_user_id) || 'Staff member' })));
     } catch (err: any) {
       setError(err?.message || 'Unable to load reports.');
     }
@@ -883,6 +900,7 @@ export default function ReportsManager({ companyId, branchId, currency, canViewA
     'Expenses',
     'Inventory',
     'Stock Loss',
+    'Staff Sales',
     'Outstanding',
   ];
 
@@ -896,6 +914,7 @@ export default function ReportsManager({ companyId, branchId, currency, canViewA
       Expenses: ['Expenses', 'खर्च'],
       Inventory: ['Inventory', 'मौज्दात'],
       'Stock Loss': ['Stock Loss', 'स्टक नोक्सानी'],
+      'Staff Sales': ['Staff Sales', 'कर्मचारी बिक्री'],
       Outstanding: ['Outstanding', 'बाँकी रकम'],
     };
 
@@ -2086,6 +2105,31 @@ export default function ReportsManager({ companyId, branchId, currency, canViewA
               </div>
             </div>
           )}
+
+          {tab === 'Staff Sales' && (() => {
+            const saleById = new Map(validSales.map(sale => [sale.id, sale]));
+            const groups = new Map<string, any>();
+            salesAttribution.forEach(item => {
+              const sale = saleById.get(item.sale_id);
+              if (!sale) return;
+              const key = item.branch_id + ':' + item.staff_user_id;
+              if (!groups.has(key)) groups.set(key, { location: reportBranches.find(b => b.id === item.branch_id)?.branch_name || tr('Current location', 'हालको स्थान'), staff: item.staff_name, count: 0, amount: 0, received: 0, due: 0 });
+              const group = groups.get(key);
+              group.count += 1; group.amount += Number(sale.total_amount || 0);
+              group.received += Number(sale.paid_amount || 0); group.due += Number(sale.due_amount || 0);
+            });
+            const summary = [...groups.values()].sort((a, b) => b.amount - a.amount);
+            return <div style={card}>
+              <h3 style={{ marginTop: 0 }}>{tr('Staff Sales Performance', 'कर्मचारी बिक्री प्रदर्शन')}</h3>
+              <p style={{ color: '#8490a3', fontSize: 12 }}>{tr('Bills are credited to the signed-in staff member who created them. Older sales are not included.', 'बिल बनाउने लगइन कर्मचारीको नाममा बिक्री गणना हुन्छ। पुराना बिल समावेश छैनन्।')}</p>
+              <div style={{ overflowX: 'auto' }}><table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 700, fontSize: 13 }}>
+                <thead><tr>{['Location', 'Staff member', 'Bills', 'Sales', 'Received', 'Due'].map(h => <th key={h} style={th}>{h}</th>)}</tr></thead>
+                <tbody>{!summary.length ? <tr><td style={td} colSpan={6}>{tr('No staff sales recorded for this period. Apply the new database migration first.', 'यस अवधिमा कर्मचारी बिक्री रेकर्ड छैन। पहिले नयाँ डाटाबेस माइग्रेसन लागू गर्नुहोस्।')}</td></tr> : summary.map((item, index) => <tr key={item.location + item.staff + index}>
+                  <td style={td}>{item.location}</td><td style={td}>{item.staff}</td><td style={td}>{item.count}</td><td style={td}>{money(item.amount, currency, language)}</td><td style={td}>{money(item.received, currency, language)}</td><td style={td}>{money(item.due, currency, language)}</td>
+                </tr>)}</tbody>
+              </table></div>
+            </div>;
+          })()}
 
           {tab === 'Stock Loss' && (
             <div style={card}>
