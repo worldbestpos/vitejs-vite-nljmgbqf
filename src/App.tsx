@@ -5,6 +5,7 @@ import { useEffect, useState, type FormEvent, type CSSProperties } from 'react';
 import WholesaleManager from './WholesaleManager';
 import CustomersManager from './CustomersManager';
 import InventoryManager from './InventoryManager';
+import WarehouseManager from './WarehouseManager';
 import ExpensesManager from './ExpensesManager';
 import WholesaleQuotes from './WholesaleQuotes';
 import ReportsManager from './ReportsManager';
@@ -52,6 +53,7 @@ const menu = [
   { name: 'Products', icon: '▣', group: 'MANAGEMENT' },
   { name: 'Categories', icon: '▦', group: 'MANAGEMENT' },
   { name: 'Inventory', icon: '▤', group: 'MANAGEMENT' },
+  { name: 'Warehouse & Imports', icon: '🚚', group: 'MANAGEMENT' },
   { name: 'Sales', icon: '↗', group: 'TRANSACTIONS' },
   { name: 'Quotes', icon: '📄', group: 'TRANSACTIONS' },
   { name: 'Sales Orders', icon: '📦', group: 'TRANSACTIONS' },
@@ -91,7 +93,7 @@ function canAccessMenuItem(name: string, role: string, permissions: string[]) {
   if (role === 'owner' || name === 'Dashboard') return true;
   const required: Record<string, string[]> = {
     Products: ['products.manage'], Categories: ['products.manage'],
-    Inventory: ['inventory.manage'], Sales: ['sales.create', 'sales.manage'],
+    Inventory: ['inventory.manage'], 'Warehouse & Imports': ['inventory.manage', 'purchases.manage'], Sales: ['sales.create', 'sales.manage'],
     Quotes: ['sales.create', 'sales.manage'], 'Sales Orders': ['sales.create', 'sales.manage'],
     Purchases: ['purchases.manage'], Customers: ['customers.manage'],
     Suppliers: ['suppliers.manage'], Expenses: ['expenses.manage', 'expenses.submit'],
@@ -654,6 +656,12 @@ useEffect(() => {
             />
           ) : page === 'Inventory' ? (
             <InventoryManager
+              companyId={workspace.companyId}
+              branchId={workspace.branchId}
+              currency={workspace.currency}
+            />
+          ) : page === 'Warehouse & Imports' ? (
+            <WarehouseManager
               companyId={workspace.companyId}
               branchId={workspace.branchId}
               currency={workspace.currency}
