@@ -26,6 +26,8 @@ export default function WarehouseManager({ companyId, branchId, currency }: Prop
   const [costs, setCosts] = useState(initialCosts);
   const [notes, setNotes] = useState('');
   const [destination, setDestination] = useState(branchId);
+  const [sourceBranch, setSourceBranch] = useState('');
+  const [transferMode, setTransferMode] = useState<'warehouse-to-shop' | 'shop-to-warehouse'>('warehouse-to-shop');
   const [transferProduct, setTransferProduct] = useState('');
   const [transferQty, setTransferQty] = useState('1');
   const [tab, setTab] = useState<'receive' | 'transfer' | 'stock' | 'history'>('receive');
@@ -84,12 +86,21 @@ export default function WarehouseManager({ companyId, branchId, currency }: Prop
     e.preventDefault(); setSaving(true); setError(''); setNotice('');
     try {
       if (!warehouseId || !transferProduct || !destination || Number(transferQty) <= 0) throw new Error('Choose warehouse, product, destination and quantity.');
-      const { data, error: rpcError } = await supabase.rpc('pos_transfer_warehouse_stock', {
-        p_company_id: companyId, p_warehouse_id: warehouseId, p_destination_branch_id: destination,
-        p_product_id: transferProduct, p_quantity: Number(transferQty), p_notes: 'Warehouse dispatch',
-      });
-      if (rpcError) throw rpcError;
-      setNotice('Transfer completed. ' + transferQty + ' units sent. Stock value: ' + money(Number(data?.total_cost || 0)));
+      if (transferMode === 'warehouse-to-shop') {
+        const { data, error: rpcError } = await supabase.rpc('pos_transfer_warehouse_stock', {
+          p_company_id: companyId, p_warehouse_id: warehouseId, p_destination_branch_id: destination,
+          p_product_id: transferProduct, p_quantity: Number(transferQty), p_notes: 'Warehouse dispatch',
+        });
+        if (rpcError) throw rpcError;
+        setNotice('Transfer completed. ' + transferQty + ' units sent. Stock value: ' + money(Number(data?.total_cost || 0)));
+      } else {
+        const { data, error: rpcError } = await supabase.rpc('pos_transfer_branch_to_warehouse', {
+          p_company_id: companyId, p_source_branch_id: sourceBranch, p_warehouse_id: warehouseId,
+          p_product_id: transferProduct, p_quantity: Number(transferQty), p_notes: 'Shop return to central warehouse',
+        });
+        if (rpcError) throw rpcError;
+        setNotice('Return completed. ' + transferQty + ' units received. Stock value: ' + money(Number(data?.total_cost || 0)));
+      }
       setTransferQty('1'); await load();
     } catch (e) { setError(e instanceof Error ? e.message : 'Could not transfer stock.'); }
     finally { setSaving(false); }
@@ -136,14 +147,17 @@ export default function WarehouseManager({ companyId, branchId, currency }: Prop
         <button disabled={saving || !warehouses.length} style={primary}>{saving ? 'Saving…' : 'Receive into warehouse'}</button>
       </form>}
       {tab === 'transfer' && <form onSubmit={transfer} style={panel}>
-        <h3 style={{ marginTop: 0 }}>Dispatch stock to a shop</h3>
+        <h3 style={{ marginTop: 0 }}>Move stock between warehouse and shops</h3>
+        <Field label="Transfer direction"><select value={transferMode} onChange={e => setTransferMode(e.target.value as 'warehouse-to-shop' | 'shop-to-warehouse')} style={field}><option value="warehouse-to-shop">Warehouse → Shop</option><option value="shop-to-warehouse">Shop → Warehouse</option></select></Field>
         <div style={grid}>
-          <Field label="Product"><select required value={transferProduct} onChange={e => setTransferProduct(e.target.value)} style={field}><option value="">Choose product</option>{products.map(p => <option key={p.id} value={p.id}>{p.product_name} · Available {Number(available(p.id)?.quantity_on_hand || 0)}</option>)}</select></Field>
+          <Field label="Product"><select required value={transferProduct} onChange={e => setTransferProduct(e.target.value)} style={field}><option value="">Choose product</option>{products.map(p => <option key={p.id} value={p.id}>{p.product_name}</option>)}</select></Field>
           <Field label="Quantity"><input required type="number" min="0.001" step="0.001" value={transferQty} onChange={e => setTransferQty(e.target.value)} style={field}/></Field>
-          <Field label="Destination shop"><select value={destination} onChange={e => setDestination(e.target.value)} style={field}>{branches.map(b => <option key={b.id} value={b.id}>{b.branch_name}</option>)}</select></Field>
+          {transferMode === 'warehouse-to-shop'
+            ? <Field label="Destination shop"><select value={destination} onChange={e => setDestination(e.target.value)} style={field}>{branches.filter(b => b.id !== branchId).map(b => <option key={b.id} value={b.id}>{b.branch_name}</option>)}</select></Field>
+            : <Field label="Source shop"><select value={sourceBranch} onChange={e => setSourceBranch(e.target.value || branches.find(b => b.id !== branchId)?.id || '')} style={field}><option value="">Choose shop</option>{branches.filter(b => b.id !== branchId).map(b => <option key={b.id} value={b.id}>{b.branch_name}</option>)}</select></Field>}
         </div>
-        <p style={{ opacity: .72 }}>The system checks available stock and carries the warehouse average landed cost into the shop inventory.</p>
-        <button disabled={saving || !warehouses.length} style={primary}>{saving ? 'Transferring…' : 'Confirm stock transfer'}</button>
+        <p style={{ opacity: .72 }}>Transfers update both locations together and preserve the stock's average cost. Shop-to-shop transfers remain available in Inventory.</p>
+        <button disabled={saving || !warehouses.length || (transferMode === 'shop-to-warehouse' && !sourceBranch)} style={primary}>{saving ? 'Transferring…' : 'Confirm stock transfer'}</button>
       </form>}
       {tab === 'stock' && <div style={panel}><h3 style={{marginTop:0}}>Current warehouse stock</h3>{stock.filter(s => s.warehouse_id === warehouseId).length ? <div style={{overflowX:'auto'}}><table style={{width:'100%',borderCollapse:'collapse'}}><thead><tr><th style={th}>Product</th><th style={th}>On hand</th><th style={th}>Reserved</th><th style={th}>Available</th><th style={th}>Average landed cost</th><th style={th}>Stock value</th></tr></thead><tbody>{stock.filter(s => s.warehouse_id === warehouseId).map(s => <tr key={s.id}><td style={td}>{productName(s.product_id)}</td><td style={td}>{Number(s.quantity_on_hand).toLocaleString()}</td><td style={td}>{Number(s.quantity_reserved).toLocaleString()}</td><td style={td}>{(Number(s.quantity_on_hand)-Number(s.quantity_reserved)).toLocaleString()}</td><td style={td}>{money(Number(s.average_cost))}</td><td style={td}>{money(Number(s.quantity_on_hand)*Number(s.average_cost))}</td></tr>)}</tbody></table></div> : <p>No stock received in this warehouse yet.</p>}</div>}
       {tab === 'history' && <div style={panel}><h3 style={{marginTop:0}}>Recent import receipts</h3>{receipts.length ? <div style={{overflowX:'auto'}}><table style={{width:'100%',borderCollapse:'collapse'}}><thead><tr><th style={th}>Date</th><th style={th}>Product</th><th style={th}>Supplier</th><th style={th}>Qty</th><th style={th}>Landed total</th><th style={th}>Per unit</th></tr></thead><tbody>{receipts.map(r => <tr key={r.id}><td style={td}>{new Date(r.received_at).toLocaleDateString()}</td><td style={td}>{productName(r.product_id)}</td><td style={td}>{r.supplier_name || '—'}</td><td style={td}>{Number(r.quantity).toLocaleString()}</td><td style={td}>{money(Number(r.total_landed_cost))}</td><td style={td}>{money(Number(r.landed_unit_cost))}</td></tr>)}</tbody></table></div> : <p>No import receipts recorded yet.</p>}</div>}
