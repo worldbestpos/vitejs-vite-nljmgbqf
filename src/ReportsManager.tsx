@@ -20,6 +20,7 @@ type Tab =
   | 'Inventory'
   | 'Stock Loss'
   | 'Staff Sales'
+  | 'Cash Closing'
   | 'Outstanding';
 
 type Period = 'Today' | 'Week' | 'Month' | 'Year' | 'Custom';
@@ -482,6 +483,7 @@ export default function ReportsManager({ companyId, branchId, currency, canViewA
   const [payments, setPayments] = useState<any[]>([]);
   const [stockLossMovements, setStockLossMovements] = useState<any[]>([]);
   const [salesAttribution, setSalesAttribution] = useState<any[]>([]);
+  const [cashClosings, setCashClosings] = useState<any[]>([]);
   const [inventory, setInventory] = useState<any[]>([]);
   const [customers, setCustomers] = useState<any[]>([]);
   const [suppliers, setSuppliers] = useState<any[]>([]);
@@ -607,6 +609,31 @@ export default function ReportsManager({ companyId, branchId, currency, canViewA
       }
       const staffNames = new Map(staffProfiles.map((profile: any) => [profile.id, profile.full_name || 'Staff member']));
       setSalesAttribution(safeAttributionRows.map((row: any) => ({ ...row, staff_name: staffNames.get(row.staff_user_id) || 'Staff member' })));
+      if (canViewAll) {
+        const { data: closingRows, error: closingError } = await supabase
+          .from('daily_cash_closings')
+          .select('id, branch_id, staff_user_id, business_date, expected_cash, counted_cash, cash_difference, notes, created_at')
+          .eq('company_id', companyId).in('branch_id', reportBranchIds)
+          .gte('business_date', from).lte('business_date', to)
+          .order('business_date', { ascending: false });
+        if (closingError && !['42P01', 'PGRST205'].includes(String((closingError as any).code || ''))) throw closingError;
+        const safeClosings = closingError ? [] : (closingRows || []);
+        const closingStaffIds = [...new Set(safeClosings.map((row: any) => row.staff_user_id).filter(Boolean))];
+        let closingProfiles: any[] = [];
+        if (closingStaffIds.length) {
+          const { data: profileRows, error: profileError } = await supabase.from('profiles').select('id, full_name').in('id', closingStaffIds);
+          if (profileError) throw profileError;
+          closingProfiles = profileRows || [];
+        }
+        const closingNames = new Map(closingProfiles.map((profile: any) => [profile.id, profile.full_name || 'Staff member']));
+        setCashClosings(safeClosings.map((row: any) => ({
+          ...row,
+          staff_name: closingNames.get(row.staff_user_id) || 'Staff member',
+          branch_name: reportBranches.find(branch => branch.id === row.branch_id)?.branch_name || 'Shop',
+        })));
+      } else {
+        setCashClosings([]);
+      }
     } catch (err: any) {
       setError(err?.message || 'Unable to load reports.');
     }
@@ -902,6 +929,7 @@ export default function ReportsManager({ companyId, branchId, currency, canViewA
     'Inventory',
     'Stock Loss',
     'Staff Sales',
+    ...(canViewAll ? ['Cash Closing' as Tab] : []),
     'Outstanding',
   ];
 
@@ -916,6 +944,7 @@ export default function ReportsManager({ companyId, branchId, currency, canViewA
       Inventory: ['Inventory', 'मौज्दात'],
       'Stock Loss': ['Stock Loss', 'स्टक नोक्सानी'],
       'Staff Sales': ['Staff Sales', 'कर्मचारी बिक्री'],
+      'Cash Closing': ['Cash Closing', 'दैनिक नगद मिलान'],
       Outstanding: ['Outstanding', 'बाँकी रकम'],
     };
 
@@ -2106,6 +2135,36 @@ export default function ReportsManager({ companyId, branchId, currency, canViewA
               </div>
             </div>
           )}
+
+          {tab === 'Cash Closing' && canViewAll && (() => {
+            const expected = cashClosings.reduce((sum, row) => sum + Number(row.expected_cash || 0), 0);
+            const counted = cashClosings.reduce((sum, row) => sum + Number(row.counted_cash || 0), 0);
+            const difference = cashClosings.reduce((sum, row) => sum + Number(row.cash_difference || 0), 0);
+            const exportRows = [
+              ['Date', 'Location', 'Staff', 'Expected cash', 'Counted cash', 'Difference', 'Notes'],
+              ...cashClosings.map(row => [row.business_date, row.branch_name, row.staff_name, row.expected_cash, row.counted_cash, row.cash_difference, row.notes || '']),
+            ];
+            return <section style={card}>
+              <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:12,flexWrap:'wrap'}}>
+                <div><h3 style={{margin:'0 0 5px'}}>{tr('Staff cash reconciliation','कर्मचारी नगद मिलान')}</h3><p style={{margin:0,color:'#8490a3',fontSize:12}}>{tr('Compare submitted cash counts against recorded cash sales for each shop and staff member.','प्रत्येक पसल र कर्मचारीको गनेको नगदलाई रेकर्ड भएको नगद बिक्रीसँग तुलना गर्नुहोस्।')}</p></div>
+                <button style={buttonStyle(false)} onClick={()=>downloadCSV('staff-cash-closing.csv',exportRows)}>{tr('Export CSV','CSV डाउनलोड')}</button>
+              </div>
+              <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(170px,1fr))',gap:12,margin:'18px 0'}}>
+                <div style={{...card,boxShadow:'none'}}><div style={{color:'#718096',fontSize:12}}>{tr('Expected cash','अपेक्षित नगद')}</div><strong>{money(expected,currency,language)}</strong></div>
+                <div style={{...card,boxShadow:'none'}}><div style={{color:'#718096',fontSize:12}}>{tr('Counted cash','गनेको नगद')}</div><strong>{money(counted,currency,language)}</strong></div>
+                <div style={{...card,boxShadow:'none'}}><div style={{color:'#718096',fontSize:12}}>{tr('Net difference','कुल फरक')}</div><strong style={{color:difference<0?'#dc2626':'#15803d'}}>{money(difference,currency,language)}</strong></div>
+              </div>
+              <div style={{overflowX:'auto'}}><table style={{width:'100%',borderCollapse:'collapse',minWidth:780,fontSize:13}}>
+                <thead><tr>{['Date','Location','Staff member','Expected','Counted','Difference','Notes'].map(label=><th key={label} style={th}>{label}</th>)}</tr></thead>
+                <tbody>{cashClosings.map(row=><tr key={row.id}>
+                  <td style={td}>{row.business_date}</td><td style={td}>{row.branch_name}</td><td style={td}>{row.staff_name}</td>
+                  <td style={td}>{money(Number(row.expected_cash||0),currency,language)}</td><td style={td}>{money(Number(row.counted_cash||0),currency,language)}</td>
+                  <td style={{...td,color:Number(row.cash_difference)<0?'#dc2626':'#15803d',fontWeight:700}}>{money(Number(row.cash_difference||0),currency,language)}</td><td style={{...td,whiteSpace:'normal',minWidth:140}}>{row.notes||'—'}</td>
+                </tr>)}
+                {!cashClosings.length&&<tr><td style={td} colSpan={7}>{tr('No cash closings found for this period. Staff must submit their daily closing first.','यस अवधिमा नगद मिलान भेटिएन। कर्मचारीले पहिले दैनिक मिलान बुझाउनुपर्छ।')}</td></tr>}</tbody>
+              </table></div>
+            </section>;
+          })()}
 
           {tab === 'Staff Sales' && (() => {
             const saleById = new Map(validSales.map(sale => [sale.id, sale]));
