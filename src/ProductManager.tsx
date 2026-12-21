@@ -65,6 +65,7 @@ function parseProductCsv(text: string): ProductImportRow[] {
   if (rows.length < 2) throw new Error('CSV needs a header row and at least one product.');
   const headers = rows[0].map(h => h.toLowerCase().replace(/[\s-]+/g, '_'));
   const idx = (names: string[]) => headers.findIndex(h => names.includes(h));
+  if (idx(['product_name','name','product']) < 0 || idx(['purchase_price','cost_price','purchase','cost']) < 0 || idx(['selling_price','sale_price','selling','price']) < 0) throw new Error('CSV must include product_name, purchase_price and selling_price columns.');
   const get = (r: string[], names: string[]) => { const i = idx(names); return i < 0 ? '' : (r[i] || '').trim(); };
   const result = rows.slice(1).map((r, i): ProductImportRow => {
     const purchase = Number(get(r, ['purchase_price','cost_price','purchase','cost']));
@@ -79,9 +80,9 @@ function parseProductCsv(text: string): ProductImportRow[] {
   });
   const seen = new Set<string>();
   for (const item of result) {
-    const key = (item.sku || item.barcode || '').toLowerCase();
-    if (!item.error && key && seen.has(key)) item.error = 'Duplicate SKU/barcode in this file.';
-    if (key) seen.add(key);
+    const keys = [item.sku,item.barcode].filter(Boolean).map(v => v.toLowerCase());
+    if (!item.error && keys.some(key => seen.has(key))) item.error = 'Duplicate SKU/barcode in this file.';
+    keys.forEach(key => seen.add(key));
   }
   return result;
 }
