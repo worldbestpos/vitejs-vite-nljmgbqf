@@ -108,7 +108,10 @@ export default function ProductManager({
   const [categoryDescription, setCategoryDescription] = useState('');
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);\n  const [importRows, setImportRows] = useState<ProductImportRow[]>([]);\n  const [importFileName, setImportFileName] = useState('');\n  const [importSummary, setImportSummary] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [importRows, setImportRows] = useState<ProductImportRow[]>([]);
+  const [importFileName, setImportFileName] = useState('');
+  const [importSummary, setImportSummary] = useState('');
 
   useEffect(() => {
     setTab(initialTab);
@@ -299,7 +302,7 @@ export default function ProductManager({
   }
 
   function downloadProductTemplate() {
-    const csv = 'product_name,sku,barcode,category,purchase_price,selling_price,unit,description\\nClassic Tote Bag,LB-TOTE-001,890000000001,Handbags,450,850,pcs,Black everyday tote\\n';
+    const csv = 'product_name,sku,barcode,category,purchase_price,selling_price,unit,description\nClassic Tote Bag,LB-TOTE-001,890000000001,Handbags,450,850,pcs,Black everyday tote\n';
     const url = URL.createObjectURL(new Blob([csv], {type:'text/csv;charset=utf-8;'}));
     const link = document.createElement('a'); link.href=url; link.download='ladybug-product-import-template.csv'; link.click(); URL.revokeObjectURL(url);
   }
