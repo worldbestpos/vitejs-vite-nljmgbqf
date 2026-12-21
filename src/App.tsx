@@ -690,6 +690,7 @@ useEffect(() => {
               companyId={workspace.companyId}
               branchId={workspace.branchId}
               currency={workspace.currency}
+              canViewAll={workspace.role === 'owner'}
             />
           ) : page === 'Suppliers' || page === 'Purchases' ? (
             <SuppliersPurchases
