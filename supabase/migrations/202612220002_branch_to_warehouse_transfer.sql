@@ -102,5 +102,5 @@ begin
 end;
 $function$;
 
-revoke all on function public.pos_transfer_branch_to_warehouse(uuid, uuid, uuid, uuid, numeric, text) from public;
+revoke all on function public.pos_transfer_branch_to_warehouse(uuid, uuid, uuid, uuid, numeric, text) from public, anon;
 grant execute on function public.pos_transfer_branch_to_warehouse(uuid, uuid, uuid, uuid, numeric, text) to authenticated;
