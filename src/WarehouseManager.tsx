@@ -1,13 +1,26 @@
 import { useEffect, useMemo, useState, type FormEvent, type CSSProperties, type ReactNode } from 'react';
 import { supabase } from './supabase';
 
-type Product = { id: string; product_name: string; sku: string | null; purchase_price: number };
+type Product = { id: string; product_name: string; sku: string | null; barcode: string | null; purchase_price: number };
+type BatchRow = { product_id: string; product_label: string; quantity: number; goods_cost_foreign: number; line: number; error?: string };
 type Warehouse = { id: string; warehouse_name: string; branch_id: string };
 type Branch = { id: string; branch_name: string };
 type Stock = { id: string; warehouse_id: string; product_id: string; quantity_on_hand: number; quantity_reserved: number; average_cost: number };
 type Receipt = { id: string; product_id: string; warehouse_id: string; supplier_name: string | null; origin_country: string; invoice_reference: string | null; quantity: number; total_landed_cost: number; landed_unit_cost: number; purchase_currency:string; exchange_rate:number; goods_cost_foreign:number; received_at: string };
 
 type Props = { companyId: string; branchId: string; currency: string };
+
+function readCsvRows(source: string): string[][] {
+  const rows: string[][] = []; let row: string[] = []; let cell = ''; let quoted = false;
+  for (let i = 0; i < source.length; i++) { const ch = source[i];
+    if (ch === '"' && quoted && source[i + 1] === '"') { cell += '"'; i++; }
+    else if (ch === '"') quoted = !quoted;
+    else if (ch === ',' && !quoted) { row.push(cell.trim()); cell = ''; }
+    else if ((ch === '\\n' || ch === '\\r') && !quoted) { if (ch === '\\r' && source[i + 1] === '\\n') i++; row.push(cell.trim()); cell = ''; if (row.some(v => v)) rows.push(row); row = []; }
+    else cell += ch;
+  }
+  row.push(cell.trim()); if (row.some(v => v)) rows.push(row); return rows;
+}
 
 const initialCosts = { goods: '0', freight: '0', customs: '0', clearance: '0', transport: '0', other: '0' };
 
@@ -32,7 +45,14 @@ export default function WarehouseManager({ companyId, branchId, currency }: Prop
   const [transferMode, setTransferMode] = useState<'warehouse-to-shop' | 'shop-to-warehouse' | 'shop-to-shop'>('warehouse-to-shop');
   const [transferProduct, setTransferProduct] = useState('');
   const [transferQty, setTransferQty] = useState('1');
-  const [tab, setTab] = useState<'receive' | 'transfer' | 'stock' | 'history'>('receive');
+  const [tab, setTab] = useState<'receive' | 'batch' | 'transfer' | 'stock' | 'history'>('receive');
+  const [batchRows, setBatchRows] = useState<BatchRow[]>([]);
+  const [batchFileName, setBatchFileName] = useState('');
+  const [batchSupplier, setBatchSupplier] = useState('');
+  const [batchInvoice, setBatchInvoice] = useState('');
+  const [batchOrigin, setBatchOrigin] = useState('China');
+  const [batchNotes, setBatchNotes] = useState('');
+  const [batchCosts, setBatchCosts] = useState({freight:'0',customs:'0',clearance:'0',transport:'0',other:'0'});
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -47,7 +67,7 @@ export default function WarehouseManager({ companyId, branchId, currency }: Prop
   async function load() {
     setLoading(true); setError('');
     const [p, w, b, s, r] = await Promise.all([
-      supabase.from('products').select('id,product_name,sku,purchase_price').eq('company_id', companyId).eq('is_active', true).order('product_name'),
+      supabase.from('products').select('id,product_name,sku,barcode,purchase_price').eq('company_id', companyId).eq('is_active', true).order('product_name'),
       supabase.from('warehouses').select('id,warehouse_name,branch_id').eq('company_id', companyId).eq('is_active', true).order('warehouse_name'),
       supabase.from('branches').select('id,branch_name').eq('company_id', companyId).eq('is_active', true).order('branch_name'),
       supabase.from('warehouse_inventory').select('id,warehouse_id,product_id,quantity_on_hand,quantity_reserved,average_cost').eq('company_id', companyId),
@@ -92,6 +112,63 @@ export default function WarehouseManager({ companyId, branchId, currency }: Prop
     finally { setSaving(false); }
   }
 
+
+  async function loadBatchCsv(file?: File) {
+    if (!file) return;
+    setError(''); setNotice('');
+    if (!file.name.toLowerCase().endsWith('.csv')) { setError('Choose a CSV file.'); return; }
+    try {
+      const data = readCsvRows(await file.text());
+      if (data.length < 2) throw new Error('CSV needs a header and at least one product row.');
+      const headers = data[0].map(v => v.toLowerCase().replace(/[\\s-]+/g,'_'));
+      const find = (names:string[]) => headers.findIndex(h=>names.includes(h));
+      const skuIndex=find(['sku','product_sku','barcode','product_barcode']);
+      const qtyIndex=find(['quantity','qty']);
+      const goodsIndex=find(['goods_cost_foreign','goods_cost','purchase_cost']);
+      if (skuIndex<0 || qtyIndex<0 || goodsIndex<0) throw new Error('Required columns: sku, quantity, goods_cost_foreign.');
+      const rows:BatchRow[] = data.slice(1).map((r,i)=>{
+        const code=(r[skuIndex]||'').trim();
+        const product=products.find(p=>(p.sku||'').toLowerCase()===code.toLowerCase() || (p.barcode||'').toLowerCase()===code.toLowerCase());
+        const qty=Number(r[qtyIndex]); const goods=Number(r[goodsIndex]);
+        return {product_id:product?.id||'',product_label:product?.product_name||code,quantity:qty,goods_cost_foreign:goods,line:i+2,error:!product?'SKU/barcode not found':!Number.isFinite(qty)||qty<=0?'Quantity must be greater than zero':!Number.isFinite(goods)||goods<0?'Goods cost must be zero or more':undefined};
+      });
+      const seen=new Set<string>();
+      for(const r of rows){if(!r.error&&seen.has(r.product_id))r.error='Duplicate product row; combine its quantity and cost.';seen.add(r.product_id);}
+      setBatchRows(rows);setBatchFileName(file.name);
+    } catch(err) { setBatchRows([]); setError(err instanceof Error?err.message:'Could not read this CSV.'); }
+  }
+
+  async function receiveBatch(e:FormEvent) {
+    e.preventDefault(); setSaving(true); setError(''); setNotice('');
+    try {
+      const valid=batchRows.filter(r=>!r.error);
+      if(!warehouseId||!valid.length)throw new Error('Choose a warehouse and upload at least one valid product row.');
+      if(Number(exchangeRate)<=0)throw new Error('Enter a valid exchange rate.');
+      const args={
+        p_company_id:companyId,p_warehouse_id:warehouseId,
+        p_rows:valid.map(r=>({product_id:r.product_id,quantity:r.quantity,goods_cost_foreign:r.goods_cost_foreign})),
+        p_supplier_name:batchSupplier||null,p_origin_country:batchOrigin,p_invoice_reference:batchInvoice||null,
+        p_purchase_currency:purchaseCurrency,p_exchange_rate:Number(exchangeRate),
+        p_freight_cost:Number(batchCosts.freight)||0,p_customs_cost:Number(batchCosts.customs)||0,
+        p_clearance_cost:Number(batchCosts.clearance)||0,p_local_transport_cost:Number(batchCosts.transport)||0,
+        p_other_cost:Number(batchCosts.other)||0,p_notes:batchNotes||null,p_received_at:new Date().toISOString()
+      };
+      const {data,error:rpcError}=await supabase.rpc('pos_receive_warehouse_import_batch',args);
+      if(rpcError)throw rpcError;
+      setNotice('Shipment received: '+Number(data?.row_count||valid.length)+' product lines. Total landed cost: '+money(Number(data?.total_landed_cost||0))+'. All rows were saved together.');
+      setBatchRows([]);setBatchFileName('');setBatchSupplier('');setBatchInvoice('');setBatchNotes('');
+      setBatchCosts({freight:'0',customs:'0',clearance:'0',transport:'0',other:'0'});
+      await load();
+    } catch(err){setError(err instanceof Error?err.message:'Could not receive shipment.');}
+    finally{setSaving(false);}
+  }
+
+  function downloadBatchTemplate(){
+    const csv='sku,quantity,goods_cost_foreign\\nLB-TOTE-001,24,480\\nLB-SHOULDER-002,12,360\\n';
+    const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8;'}));
+    const a=document.createElement('a');a.href=url;a.download='ladybug-china-shipment-template.csv';a.click();URL.revokeObjectURL(url);
+  }
+
   async function transfer(e: FormEvent) {
     e.preventDefault(); setSaving(true); setError(''); setNotice('');
     try {
@@ -133,7 +210,7 @@ export default function WarehouseManager({ companyId, branchId, currency }: Prop
     {notice && <div role="status" style={{ padding: 12, borderRadius: 10, background: '#123d2a', color: '#c8ffe0' }}>{notice}</div>}
     {loading ? <p>Loading warehouse…</p> : <>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-        {(['receive','transfer','stock','history'] as const).map(v => <button key={v} onClick={() => setTab(v)} style={{ padding: '10px 14px', borderRadius: 9, border: '1px solid #25865a', background: tab === v ? '#147a4c' : 'transparent', color: 'inherit', fontWeight: 700 }}>{({receive:'Receive import',transfer:'Send to shop',stock:'Warehouse stock',history:'Import history'} as const)[v]}</button>)}
+        {(['receive','batch','transfer','stock','history'] as const).map(v => <button key={v} onClick={() => setTab(v)} style={{ padding: '10px 14px', borderRadius: 9, border: '1px solid #25865a', background: tab === v ? '#147a4c' : 'transparent', color: 'inherit', fontWeight: 700 }}>{({receive:'Receive one product',batch:'Bulk shipment import',transfer:'Send to shop',stock:'Warehouse stock',history:'Import history'} as const)[v]}</button>)}
       </div>
       <label style={{ display: 'grid', gap: 6, maxWidth: 420 }}>Warehouse
         <select value={warehouseId} onChange={e => setWarehouseId(e.target.value)} style={{ padding: 11, borderRadius: 8 }}>
@@ -163,6 +240,31 @@ export default function WarehouseManager({ companyId, branchId, currency }: Prop
         </div>
         <Field label="Notes"><textarea value={notes} onChange={e => setNotes(e.target.value)} style={{...field,minHeight:70}}/></Field>
         <button disabled={saving || !warehouses.length} style={primary}>{saving ? 'Saving…' : 'Receive into warehouse'}</button>
+      </form>}
+
+      {tab === 'batch' && <form onSubmit={receiveBatch} style={panel}>
+        <h3 style={{marginTop:0}}>Receive a complete China shipment</h3>
+        <p style={{margin:0,opacity:.75}}>Upload one CSV for all products in the shipment. Shared freight, customs and transport costs are allocated across the products automatically.</p>
+        <div style={{display:'flex',gap:10,flexWrap:'wrap',alignItems:'center'}}>
+          <button type="button" onClick={downloadBatchTemplate} style={{...primary,background:'#27563d'}}>Download shipment CSV template</button>
+          <label style={{...primary,display:'inline-flex',alignItems:'center',cursor:'pointer'}}>Choose shipment CSV<input type="file" accept=".csv,text/csv" style={{display:'none'}} onChange={e=>void loadBatchCsv(e.target.files?.[0])}/></label>
+          {batchFileName&&<span>{batchFileName}</span>}
+        </div>
+        <div style={grid}>
+          <Field label="Supplier / factory"><input value={batchSupplier} onChange={e=>setBatchSupplier(e.target.value)} style={field}/></Field>
+          <Field label="Shipment / invoice reference"><input value={batchInvoice} onChange={e=>setBatchInvoice(e.target.value)} style={field}/></Field>
+          <Field label="Origin country"><input value={batchOrigin} onChange={e=>setBatchOrigin(e.target.value)} style={field}/></Field>
+          <Field label="Purchase currency"><select value={purchaseCurrency} onChange={e=>{setPurchaseCurrency(e.target.value);setExchangeRate(e.target.value===currency?'1':'0');}} style={field}><option value="CNY">CNY · Chinese Yuan</option><option value="NPR">NPR · Nepalese Rupee</option><option value="USD">USD · US Dollar</option><option value="INR">INR · Indian Rupee</option></select></Field>
+          <Field label={'Exchange rate ('+currency+' per 1 '+purchaseCurrency+')'}><input type="number" min="0.000001" step="0.000001" value={exchangeRate} onChange={e=>setExchangeRate(e.target.value)} style={field}/></Field>
+          <Field label={'International freight ('+currency+')'}><input type="number" min="0" value={batchCosts.freight} onChange={e=>setBatchCosts(v=>({...v,freight:e.target.value}))} style={field}/></Field>
+          <Field label={'Customs / tax ('+currency+')'}><input type="number" min="0" value={batchCosts.customs} onChange={e=>setBatchCosts(v=>({...v,customs:e.target.value}))} style={field}/></Field>
+          <Field label={'Clearance / agent ('+currency+')'}><input type="number" min="0" value={batchCosts.clearance} onChange={e=>setBatchCosts(v=>({...v,clearance:e.target.value}))} style={field}/></Field>
+          <Field label={'Local transport ('+currency+')'}><input type="number" min="0" value={batchCosts.transport} onChange={e=>setBatchCosts(v=>({...v,transport:e.target.value}))} style={field}/></Field>
+          <Field label={'Other landed cost ('+currency+')'}><input type="number" min="0" value={batchCosts.other} onChange={e=>setBatchCosts(v=>({...v,other:e.target.value}))} style={field}/></Field>
+        </div>
+        {batchRows.length>0&&<div style={{overflowX:'auto'}}><table style={{width:'100%',borderCollapse:'collapse'}}><thead><tr>{['Line','Product','Quantity','Goods cost ('+purchaseCurrency+')','Check'].map(v=><th key={v} style={th}>{v}</th>)}</tr></thead><tbody>{batchRows.map(r=><tr key={r.line}><td style={td}>{r.line}</td><td style={td}>{r.product_label}</td><td style={td}>{r.quantity}</td><td style={td}>{r.goods_cost_foreign}</td><td style={{...td,color:r.error?'#ff9a9a':'#6ee7a8'}}>{r.error||'Ready'}</td></tr>)}</tbody></table><p>{batchRows.filter(r=>!r.error).length} valid / {batchRows.length} total rows. Invalid rows will be skipped; valid rows are received together.</p></div>}
+        <Field label="Shipment notes"><textarea value={batchNotes} onChange={e=>setBatchNotes(e.target.value)} style={{...field,minHeight:70}}/></Field>
+        <button disabled={saving||!warehouses.length||!batchRows.some(r=>!r.error)} style={primary}>{saving?'Receiving shipment…':'Receive all valid products into warehouse'}</button>
       </form>}
       {tab === 'transfer' && <form onSubmit={transfer} style={panel}>
         <h3 style={{ marginTop: 0 }}>Move stock between warehouse and shops</h3>
