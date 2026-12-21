@@ -42,7 +42,7 @@ const emptyProduct = {
 
 type ProductImportRow = {
   product_name: string; sku: string; barcode: string; category: string;
-  purchase_price: number; selling_price: number; unit: string; description: string;
+  purchase_price: number; selling_price: number; unit: string; description: string; image_url: string;
   line: number; error?: string;
 };
 
@@ -71,12 +71,15 @@ function parseProductCsv(text: string): ProductImportRow[] {
     const purchase = Number(get(r, ['purchase_price','cost_price','purchase','cost']));
     const selling = Number(get(r, ['selling_price','sale_price','selling','price']));
     const name = get(r, ['product_name','name','product']);
+    const imageUrl = get(r,['image_url','image']);
+    const validImageUrl = !imageUrl || /^https:\\/\\//i.test(imageUrl);
     const issue = !name ? 'Product name is required.' :
       !Number.isFinite(purchase) || purchase < 0 ? 'Purchase price must be zero or more.' :
-      !Number.isFinite(selling) || selling < 0 ? 'Selling price must be zero or more.' : '';
+      !Number.isFinite(selling) || selling < 0 ? 'Selling price must be zero or more.' :
+      !validImageUrl ? 'Image URL must start with https://.' : '';
     return { product_name:name, sku:get(r,['sku','product_code']), barcode:get(r,['barcode','bar_code']),
       category:get(r,['category','category_name']), purchase_price:purchase, selling_price:selling,
-      unit:get(r,['unit']) || 'pcs', description:get(r,['description','notes']), line:i+2, error:issue || undefined };
+      unit:get(r,['unit']) || 'pcs', description:get(r,['description','notes']), image_url:imageUrl, line:i+2, error:issue || undefined };
   });
   const seen = new Set<string>();
   for (const item of result) {
@@ -287,7 +290,7 @@ export default function ProductManager({
       }).map(r => ({
         company_id:companyId, product_name:r.product_name, sku:r.sku || null, barcode:r.barcode || null,
         category_id:r.category ? categoriesByName.get(r.category.toLowerCase()) || null : null,
-        description:r.description || null, purchase_price:r.purchase_price, selling_price:r.selling_price,
+        description:r.description || null, image_url:r.image_url || null, purchase_price:r.purchase_price, selling_price:r.selling_price,
         unit:r.unit || 'pcs', track_stock:true, is_active:true,
       }));
       if (insertRows.length) {
