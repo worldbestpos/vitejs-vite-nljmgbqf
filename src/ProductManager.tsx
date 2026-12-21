@@ -39,6 +39,53 @@ const emptyProduct = {
   unit: 'pcs',
 };
 
+
+type ProductImportRow = {
+  product_name: string; sku: string; barcode: string; category: string;
+  purchase_price: number; selling_price: number; unit: string; description: string;
+  line: number; error?: string;
+};
+
+function parseProductCsv(text: string): ProductImportRow[] {
+  const rows: string[][] = [];
+  let row: string[] = [], cell = '', quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === '"' && quoted && text[i + 1] === '"') { cell += '"'; i++; }
+    else if (ch === '"') quoted = !quoted;
+    else if (ch === ',' && !quoted) { row.push(cell.trim()); cell = ''; }
+    else if ((ch === '\n' || ch === '\r') && !quoted) {
+      if (ch === '\r' && text[i + 1] === '\n') i++;
+      row.push(cell.trim()); cell = '';
+      if (row.some(v => v !== '')) rows.push(row);
+      row = [];
+    } else cell += ch;
+  }
+  row.push(cell.trim()); if (row.some(v => v !== '')) rows.push(row);
+  if (rows.length < 2) throw new Error('CSV needs a header row and at least one product.');
+  const headers = rows[0].map(h => h.toLowerCase().replace(/[\s-]+/g, '_'));
+  const idx = (names: string[]) => headers.findIndex(h => names.includes(h));
+  const get = (r: string[], names: string[]) => { const i = idx(names); return i < 0 ? '' : (r[i] || '').trim(); };
+  const result = rows.slice(1).map((r, i): ProductImportRow => {
+    const purchase = Number(get(r, ['purchase_price','cost_price','purchase','cost']));
+    const selling = Number(get(r, ['selling_price','sale_price','selling','price']));
+    const name = get(r, ['product_name','name','product']);
+    const issue = !name ? 'Product name is required.' :
+      !Number.isFinite(purchase) || purchase < 0 ? 'Purchase price must be zero or more.' :
+      !Number.isFinite(selling) || selling < 0 ? 'Selling price must be zero or more.' : '';
+    return { product_name:name, sku:get(r,['sku','product_code']), barcode:get(r,['barcode','bar_code']),
+      category:get(r,['category','category_name']), purchase_price:purchase, selling_price:selling,
+      unit:get(r,['unit']) || 'pcs', description:get(r,['description','notes']), line:i+2, error:issue || undefined };
+  });
+  const seen = new Set<string>();
+  for (const item of result) {
+    const key = (item.sku || item.barcode || '').toLowerCase();
+    if (!item.error && key && seen.has(key)) item.error = 'Duplicate SKU/barcode in this file.';
+    if (key) seen.add(key);
+  }
+  return result;
+}
+
 export default function ProductManager({
   companyId,
   currency,
@@ -61,7 +108,7 @@ export default function ProductManager({
   const [categoryDescription, setCategoryDescription] = useState('');
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(false);\n  const [importRows, setImportRows] = useState<ProductImportRow[]>([]);\n  const [importFileName, setImportFileName] = useState('');\n  const [importSummary, setImportSummary] = useState('');
 
   useEffect(() => {
     setTab(initialTab);
@@ -196,6 +243,65 @@ export default function ProductManager({
       );
       await loadData();
     }
+  }
+
+
+  async function readImportFile(file?: File) {
+    setError(''); setMessage(''); setImportSummary('');
+    if (!file) return;
+    if (!file.name.toLowerCase().endsWith('.csv')) { setError('Please choose a CSV file.'); return; }
+    try {
+      const rows = parseProductCsv(await file.text());
+      setImportRows(rows); setImportFileName(file.name);
+      setImportSummary(rows.length + ' rows loaded. Check the preview before importing.');
+    } catch (err) { setImportRows([]); setError(err instanceof Error ? err.message : 'Could not read this CSV.'); }
+  }
+
+  async function importProducts() {
+    const valid = importRows.filter(r => !r.error);
+    if (!valid.length) { setError('There are no valid products to import.'); return; }
+    setBusy(true); setError(''); setMessage('');
+    try {
+      const skuKeys = valid.map(r => r.sku).filter(Boolean);
+      const barcodeKeys = valid.map(r => r.barcode).filter(Boolean);
+      let existing: any[] = [];
+      if (skuKeys.length || barcodeKeys.length) {
+        const [bySku, byBarcode] = await Promise.all([
+          skuKeys.length ? supabase.from('products').select('sku,barcode').eq('company_id', companyId).in('sku', skuKeys) : Promise.resolve({data:[],error:null}),
+          barcodeKeys.length ? supabase.from('products').select('sku,barcode').eq('company_id', companyId).in('barcode', barcodeKeys) : Promise.resolve({data:[],error:null}),
+        ]);
+        if (bySku.error) throw bySku.error;
+        if (byBarcode.error) throw byBarcode.error;
+        existing = [...(bySku.data || []), ...(byBarcode.data || [])];
+      }
+      const used = new Set(existing.flatMap(p => [p.sku,p.barcode]).filter(Boolean).map(v => String(v).toLowerCase()));
+      const categoriesByName = new Map(categories.map(cat => [cat.name.toLowerCase(),cat.id]));
+      const insertRows = valid.filter(r => {
+        const keys = [r.sku,r.barcode].filter(Boolean).map(v => v.toLowerCase());
+        if (keys.some(k => used.has(k))) return false;
+        keys.forEach(k => used.add(k)); return true;
+      }).map(r => ({
+        company_id:companyId, product_name:r.product_name, sku:r.sku || null, barcode:r.barcode || null,
+        category_id:r.category ? categoriesByName.get(r.category.toLowerCase()) || null : null,
+        description:r.description || null, purchase_price:r.purchase_price, selling_price:r.selling_price,
+        unit:r.unit || 'pcs', track_stock:true, is_active:true,
+      }));
+      if (insertRows.length) {
+        const { error: insertError } = await supabase.from('products').insert(insertRows);
+        if (insertError) throw insertError;
+      }
+      const skipped = valid.length - insertRows.length;
+      setMessage('Imported ' + insertRows.length + ' products. Skipped ' + skipped + ' existing duplicate(s) and ' + (importRows.length-valid.length) + ' invalid row(s). Missing category names were left uncategorized.');
+      setImportRows([]); setImportFileName(''); setImportSummary('');
+      await loadData();
+    } catch (err) { setError(err instanceof Error ? err.message : 'Import failed.'); }
+    finally { setBusy(false); }
+  }
+
+  function downloadProductTemplate() {
+    const csv = 'product_name,sku,barcode,category,purchase_price,selling_price,unit,description\\nClassic Tote Bag,LB-TOTE-001,890000000001,Handbags,450,850,pcs,Black everyday tote\\n';
+    const url = URL.createObjectURL(new Blob([csv], {type:'text/csv;charset=utf-8;'}));
+    const link = document.createElement('a'); link.href=url; link.download='ladybug-product-import-template.csv'; link.click(); URL.revokeObjectURL(url);
   }
 
   async function saveCategory(e: FormEvent) {
@@ -422,6 +528,16 @@ export default function ProductManager({
         </p>
       )}
 
+      {tab === 'Products' && importRows.length > 0 && (
+        <section style={{background:'#07150f',color:'#e8f5ed',border:'1px solid #1d6945',borderRadius:12,padding:16,marginBottom:18}}>
+          <div style={{display:'flex',justifyContent:'space-between',gap:10,flexWrap:'wrap',alignItems:'center'}}>
+            <div><strong>Import preview: {importFileName}</strong><div style={{fontSize:12,color:'#a8c6b4',marginTop:4}}>{importSummary}</div></div>
+            <div style={{display:'flex',gap:8}}><button type="button" disabled={busy} style={{...button,background:'#1d9a5a',color:'white'}} onClick={()=>void importProducts()}>{busy?'Importing…':'Import valid rows'}</button><button type="button" style={{...button,background:'#20382b',color:'white'}} onClick={()=>{setImportRows([]);setImportFileName('');setImportSummary('');}}>Cancel</button></div>
+          </div>
+          <div style={{overflowX:'auto',marginTop:12}}><table style={{width:'100%',borderCollapse:'collapse',minWidth:650,fontSize:12}}><thead><tr>{['Line','Product','SKU / Barcode','Purchase','Selling','Status'].map(h=><th key={h} style={{padding:8,textAlign:'left',borderBottom:'1px solid #315441'}}>{h}</th>)}</tr></thead><tbody>{importRows.slice(0,30).map(r=><tr key={r.line}><td style={{padding:8}}>{r.line}</td><td style={{padding:8}}>{r.product_name||'—'}</td><td style={{padding:8}}>{r.sku||r.barcode||'—'}</td><td style={{padding:8}}>{Number.isFinite(r.purchase_price)?money(r.purchase_price):'—'}</td><td style={{padding:8}}>{Number.isFinite(r.selling_price)?money(r.selling_price):'—'}</td><td style={{padding:8,color:r.error?'#ff9a9a':'#a6efc0'}}>{r.error||'Ready'}</td></tr>)}</tbody></table></div>
+          {importRows.length>30&&<p style={{fontSize:12,color:'#a8c6b4'}}>Showing first 30 of {importRows.length} rows. All valid rows will be checked on import.</p>}
+        </section>
+      )}
       {tab === 'Products' && (
         <>
           {showForm && (
