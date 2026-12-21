@@ -1529,3 +1529,13 @@
 @keyframes drg-logo-breathe { 0%,100% { transform: translate(-50%,-50%) scale(1); box-shadow: 0 12px 35px rgba(0,0,0,.14), 0 0 0 0 rgba(255,255,255,.15); } 50% { transform: translate(-50%,-50%) scale(1.055); box-shadow: 0 14px 40px rgba(0,0,0,.2), 0 0 0 10px rgba(255,255,255,.06); } }
 @keyframes drg-orbit-turn { from { rotate: 0deg; } to { rotate: 360deg; } }
 @media (prefers-reduced-motion: reduce) { .drg-app, .drg-stat-card, .drg-panel, .drg-quick-action, .drg-art-center, .drg-art-orbit, .drg-art-star { animation: none !important; transition: none !important; } }
+
+/* LADYBUG Bags Store green and black theme */
+.drg-app{--drg-accent:#15945b;--drg-bg:#07110c;--drg-surface:#101b14;--drg-surface-soft:#17251b;--drg-text:#f0f7f1;--drg-muted:#9caf9f;--drg-border:#263b2d;--drg-shadow:0 12px 34px rgba(0,0,0,.22)}
+.drg-app:not(.dark){--drg-bg:#f3f8f4;--drg-surface:#fff;--drg-surface-soft:#edf5ef;--drg-text:#13251a;--drg-muted:#627568;--drg-border:#dbe8de}
+.drg-sidebar{background:#06130c;border-right:1px solid #1e3828}.drg-nav-button.active{background:linear-gradient(110deg,#087a46,#19a866);box-shadow:0 7px 20px rgba(21,148,91,.22)}
+.drg-brand-logo,.drg-avatar{background:linear-gradient(140deg,#087a46,#25b978);box-shadow:0 7px 20px rgba(21,148,91,.28)}
+.drg-welcome-banner{background:linear-gradient(112deg,#07150d,#0b4d2d 58%,#15945b);box-shadow:0 12px 35px rgba(10,100,55,.18)}.drg-welcome-tag{color:#c6f6d8}.drg-welcome-button{color:#075b34}
+.drg-primary-button,.drg-login-button{background:linear-gradient(120deg,#087a46,#19a866)}.drg-login-page{background:radial-gradient(circle at 15% 15%,rgba(21,148,91,.18),transparent 35%),#07110c}
+.drg-login-card{border:1px solid #234432;box-shadow:0 25px 70px rgba(0,0,0,.35)}.drg-app.dark input:focus,.drg-app.dark select:focus,.drg-app.dark textarea:focus{border-color:#26b978!important;box-shadow:0 0 0 3px rgba(38,185,120,.14)}
+.drg-app button{transition:background .18s ease,border-color .18s ease,transform .18s ease}.drg-app button:active{transform:translateY(1px)}
