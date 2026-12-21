@@ -400,13 +400,13 @@ useEffect(() => {
     return (
       <div className="drg-login-page">
         <form onSubmit={handleLogin} className="drg-login-card">
-          <img className="drg-login-logo-image" src="/dr-global-logo.svg" alt="D.R Global Software Tech logo" />
+          <img className="drg-login-logo-image" src="/ladybug-bags-logo.svg" alt="LADYBUG Bags Store logo" />
 
           <div className="drg-eyebrow">
             {t('businessManagementSuite')}
           </div>
 
-          <h1>D.R Global Software Tech</h1>
+          <h1>LADYBUG Bags Store</h1>
 
           <p className="drg-login-subtitle">
             {t('loginSubtitle')}
@@ -447,7 +447,7 @@ useEffect(() => {
           </button>
 
           <p className="drg-login-footer">
-            {t('secureManagement')} · D.R Global Software Tech
+            {t('secureManagement')} · LADYBUG Bags Store
           </p>
         </form>
       </div>
@@ -471,7 +471,7 @@ useEffect(() => {
 
 <aside className={`drg-sidebar ${mobileMenuOpen ? 'mobile-open' : ''}`}>
         <div className="drg-brand">
-          <div className="drg-brand-logo">{workspace.logoUrl ? <img src={workspace.logoUrl} alt={workspace.companyName} /> : 'DR'}</div>
+          <div className="drg-brand-logo">{workspace.logoUrl ? <img src={workspace.logoUrl} alt={workspace.companyName} /> : 'LB'}</div>
 
           <div className="drg-brand-copy">
             <strong>{workspace.companyName}</strong>
@@ -558,7 +558,7 @@ useEffect(() => {
             </button>
           )}
           <div className="drg-user-mini">
-            <div className="drg-avatar">DR</div>
+            <div className="drg-avatar">LB</div>
 
             <div className="drg-user-copy">
               <strong>{t('administrator')}</strong>
@@ -585,7 +585,7 @@ useEffect(() => {
 >
   {mobileMenuOpen ? '✕' : '☰'}
 </button>
-            <div className="drg-mobile-brand">{workspace.logoUrl ? <img src={workspace.logoUrl} alt={workspace.companyName} /> : "DR"}</div>
+            <div className="drg-mobile-brand">{workspace.logoUrl ? <img src={workspace.logoUrl} alt={workspace.companyName} /> : "LB"}</div>
 
             <div>
               <div className="drg-page-kicker">
@@ -966,7 +966,7 @@ function Dashboard({
       </div>
 
       <div className="drg-dashboard-footer">
-        <span>✦ D.R GLOBAL BUSINESS SUITE</span>
+        <span>✦ LADYBUG BAGS STORE</span>
         <span>{t('manageSmarter')}</span>
       </div>
     </div>
