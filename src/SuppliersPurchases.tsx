@@ -232,6 +232,8 @@ export default function SuppliersPurchases({
     [suppliers, search]
   );
 
+const landedCostTotal = Object.values(landedCosts).reduce((sum, value) => sum + Math.max(0, Number(value) || 0), 0);
+
   const purchaseTotal = useMemo(
     () =>
       lines.reduce((sum, line) => {
@@ -244,7 +246,7 @@ export default function SuppliersPurchases({
     [lines, landedCostTotal]
   );
 
-  const landedCostTotal = Object.values(landedCosts).reduce((sum, value) => sum + Math.max(0, Number(value) || 0), 0);
+
   const purchaseQuantity = lines.reduce((sum, line) => sum + Math.max(0, Number(line.quantity) || 0), 0);
   const landedCostPerUnit = purchaseQuantity > 0 ? landedCostTotal / purchaseQuantity : 0;
 
