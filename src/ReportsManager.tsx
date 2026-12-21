@@ -511,6 +511,7 @@ export default function ReportsManager({ companyId, branchId, currency, canViewA
 
     try {
       let reportBranchIds = [branchId];
+      let reportBranchNames = new Map<string, string>();
       if (canViewAll) {
         const { data: activeBranches, error: branchesError } = await supabase
           .from('branches')
@@ -519,6 +520,7 @@ export default function ReportsManager({ companyId, branchId, currency, canViewA
           .eq('is_active', true);
         if (branchesError) throw branchesError;
         reportBranchIds = (activeBranches || []).map((branch: { id: string }) => branch.id);
+        reportBranchNames = new Map((activeBranches || []).map((branch: any) => [branch.id, branch.branch_name]));
         setReportBranches((activeBranches || []) as { id: string; branch_name: string }[]);
       }
       const start = new Date(`${from}T00:00:00`).toISOString();
@@ -629,7 +631,7 @@ export default function ReportsManager({ companyId, branchId, currency, canViewA
         setCashClosings(safeClosings.map((row: any) => ({
           ...row,
           staff_name: closingNames.get(row.staff_user_id) || 'Staff member',
-          branch_name: reportBranches.find(branch => branch.id === row.branch_id)?.branch_name || 'Shop',
+          branch_name: reportBranchNames.get(row.branch_id) || reportBranches.find(branch => branch.id === row.branch_id)?.branch_name || 'Shop',
         })));
       } else {
         setCashClosings([]);
