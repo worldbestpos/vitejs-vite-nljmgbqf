@@ -731,7 +731,7 @@ useEffect(() => {
           ) : page === 'Staff Earnings' ? (
             <StaffEarningsManager companyId={workspace.companyId} currency={workspace.currency} role={workspace.role} canManage={workspace.permissions.includes("staff.finance.manage")} />
           ) : page === 'Attendance' ? (
-            <StaffAttendanceManager companyId={workspace.companyId} branchId={workspace.branchId} branchName={workspace.branchName} isOwner={workspace.role === 'owner'} />
+            <StaffAttendanceManager companyId={workspace.companyId} branchId={workspace.branchId} branchName={workspace.branchName} canManage={workspace.role === 'owner' || workspace.permissions.includes('attendance.view') || workspace.permissions.includes('attendance.manage')} />
           ) : page === 'Shop Profile' ? (
             <ShopProfileSettings
               companyId={workspace.companyId}
