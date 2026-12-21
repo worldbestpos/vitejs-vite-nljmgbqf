@@ -647,7 +647,7 @@ export default function ExpensesManager({
                 ? tr('Close Categories', 'शीर्षक बन्द गर्नुहोस्')
                 : tr('+ Add Category', '+ शीर्षक थप्नुहोस्')}
             </button>
-          </div>}
+          </div>
         </form>
 
         {showCategoryForm && (
