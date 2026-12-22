@@ -49,7 +49,7 @@ export default function OwnerDeleteCenter({ companyId }: { companyId: string }) 
     <section style={{display:'grid',gap:10}}>
       {visible.map(row=><article key={row.kind+row.id} style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:12,flexWrap:'wrap',padding:15,border:'1px solid var(--drg-border,rgba(128,145,160,.25))',borderRadius:12,background:'var(--drg-card,transparent)'}}>
         <div><strong>{row.label}</strong><div style={{fontSize:12,opacity:.7,marginTop:4}}>{row.detail}</div></div>
-        <button disabled={busy||row.locked} onClick={()=>void change(row)} style={{border:0,borderRadius:9,padding:'9px 14px',fontWeight:800,color:'white',background:row.active?'#b42318':'#16834a',opacity:row.locked?.5:1}}>{row.active?'Delete':'Restore'}</button>
+        <button disabled={busy||row.locked} onClick={()=>void change(row)} style={{border:0,borderRadius:9,padding:'9px 14px',fontWeight:800,color:'white',background:row.active?'#b42318':'#16834a',opacity:row.locked ? 0.5 : 1}}>{row.active?'Delete':'Restore'}</button>
       </article>)}
       {!visible.length&&<p>{showDeleted?'No deleted items.':'No active products, shops or warehouses.'}</p>}
     </section>
