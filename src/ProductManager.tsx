@@ -245,8 +245,8 @@ export default function ProductManager({
     } else {
       setMessage(
         p.is_active
-          ? tr('Product archived.', 'सामान अभिलेखमा राखियो।')
-          : tr('Product activated.', 'सामान सक्रिय गरियो।')
+          ? tr('Product deleted. You can restore it from Deleted Items.', 'सामान हटाइयो। हटाइएका वस्तुबाट फिर्ता ल्याउन सकिन्छ।')
+          : tr('Product restored.', 'सामान फिर्ता ल्याइयो।')
       );
       await loadData();
     }
@@ -390,8 +390,8 @@ export default function ProductManager({
     } else {
       setMessage(
         c.is_active
-          ? tr('Category archived.', 'श्रेणी अभिलेखमा राखियो।')
-          : tr('Category activated.', 'श्रेणी सक्रिय गरियो।')
+          ? tr('Category deleted.', 'श्रेणी हटाइयो।')
+          : tr('Category restored.', 'श्रेणी फिर्ता ल्याइयो।')
       );
       await loadData();
     }
