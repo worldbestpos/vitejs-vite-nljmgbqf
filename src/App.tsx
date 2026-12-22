@@ -866,7 +866,6 @@ function Dashboard({
   setPage: (page: string) => void;
   t: (key: TranslationKey) => string;
 }) {
-  const money = new Intl.NumberFormat('en-IN', { style: 'currency', currency: workspace.currency || 'NPR', maximumFractionDigits: 0 });
   const tiles = [
     { label: 'Products in catalogue', value: counts.products, icon: '▣', tone: 'green', hint: 'Your product list' },
     { label: 'Recorded sales', value: counts.sales, icon: '↗', tone: 'mint', hint: 'Sales history' },
