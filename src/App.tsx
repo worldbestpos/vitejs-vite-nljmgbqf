@@ -16,6 +16,7 @@ import SalesManager from './SalesManager';
 import WholesaleOrders from './WholesaleOrders';
 import PlatformOwnerDashboard from './PlatformOwnerDashboard';
 import ShopProfileSettings from './ShopProfileSettings';
+import OwnerDeleteCenter from './OwnerDeleteCenter';
 import ShopStaffManager from './ShopStaffManager';
 import StaffEarningsManager, { StaffNotificationBell } from './StaffEarningsManager';
 import StaffAttendanceManager from './StaffAttendanceManager';
@@ -53,6 +54,7 @@ type TranslationKey = Parameters<
 const menu = [
   { name: 'Dashboard', icon: '⌂', group: 'OVERVIEW' },
   { name: 'Owner Control Center', icon: '✦', group: 'OVERVIEW' },
+  { name: 'Deleted Items', icon: '🗑', group: 'SYSTEM' },
   { name: 'Products', icon: '▣', group: 'MANAGEMENT' },
   { name: 'Categories', icon: '▦', group: 'MANAGEMENT' },
   { name: 'Inventory', icon: '▤', group: 'MANAGEMENT' },
@@ -94,7 +96,7 @@ const groupTranslationKeys: Record<string, TranslationKey> = {
 };
 
 function canAccessMenuItem(name: string, role: string, permissions: string[]) {
-  if (name === 'Owner Control Center') return role === 'owner';
+  if (name === 'Owner Control Center' || name === 'Deleted Items') return role === 'owner';
   if (role === 'owner' || name === 'Dashboard') return true;
   const required: Record<string, string[]> = {
     Products: ['products.manage'], Categories: ['products.manage'],
@@ -607,7 +609,7 @@ useEffect(() => {
               </div>
 
               <h2>
-                {page === 'Shop Profile' || page === 'Staff & Permissions' || page === 'Staff Earnings' || page === 'Attendance' || page === 'Owner Control Center' || page === 'Bag Barcodes' ? page : t(page.toLowerCase() as TranslationKey)}
+                {page === 'Shop Profile' || page === 'Staff & Permissions' || page === 'Staff Earnings' || page === 'Attendance' || page === 'Owner Control Center' || page === 'Bag Barcodes' || page === 'Deleted Items' ? page : t(page.toLowerCase() as TranslationKey)}
               </h2>
             </div>
           </div>
@@ -652,7 +654,9 @@ useEffect(() => {
         </header>
 
         <section className="drg-content">
-          {page === 'Owner Control Center' && workspace.role === 'owner' && workspace.companyName === 'LADYBUG Bags Store' ? (
+          {page === 'Deleted Items' && workspace.role === 'owner' ? (
+            <OwnerDeleteCenter companyId={workspace.companyId} />
+          ) : page === 'Owner Control Center' && workspace.role === 'owner' && workspace.companyName === 'LADYBUG Bags Store' ? (
             <OwnerControlCenter companyId={workspace.companyId} currency={workspace.currency} ownerId={currentUserId} />
           ) : page === 'Dashboard' ? (
             <Dashboard
