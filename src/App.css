@@ -1555,3 +1555,27 @@
 .lb-home-footer{display:flex;align-items:center;gap:8px;margin-top:30px;padding:16px 3px;border-top:1px solid var(--drg-border);color:var(--drg-muted);font-size:10px}.lb-home-footer strong{color:#1c9d61;letter-spacing:1.5px}.lb-home-footer span{font-weight:800;letter-spacing:1.2px}.lb-home-footer i{height:3px;width:3px;border-radius:50%;background:var(--drg-muted);margin:0 4px}
 @media(max-width:900px){.lb-hero-mark{right:1%;opacity:.35}.lb-hero-copy{max-width:650px}.lb-metric-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.lb-setup-grid{grid-template-columns:1fr 1fr}}
 @media(max-width:600px){.lb-home{padding:0 0 22px}.lb-hero{min-height:365px;padding:25px 21px;border-radius:19px}.lb-hero h1{font-size:39px}.lb-hero-mark{width:180px;height:180px;right:-25px;top:62%;opacity:.25}.lb-orbit-a{width:170px;height:95px}.lb-orbit-b{width:155px;height:155px}.lb-mark-core{width:82px;height:82px;font-size:29px;border-radius:25px}.lb-hero-foot{left:21px;bottom:17px;font-size:8px}.lb-section-head{align-items:flex-start;flex-direction:column;margin-top:25px}.lb-section-head h2{font-size:21px}.lb-metric-grid{gap:9px}.lb-metric{padding:14px;border-radius:14px}.lb-metric>strong{font-size:29px;margin-top:13px}.lb-metric-top{font-size:10px}.lb-setup-grid{grid-template-columns:1fr;gap:10px}.lb-setup-card{min-height:190px;padding:18px}.lb-home-footer{flex-wrap:wrap}}
+
+
+/* LADYBUG owner workspace — functional action grid */
+.lb-action-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+.lb-action-card{position:relative;min-height:205px;display:flex;flex-direction:column;align-items:flex-start;text-align:left;padding:21px;border:1px solid var(--drg-border);border-radius:19px;background:linear-gradient(155deg,var(--drg-surface),var(--drg-surface-soft));color:var(--drg-text);box-shadow:var(--drg-shadow);cursor:pointer;overflow:hidden;transition:transform .22s ease,border-color .22s ease,box-shadow .22s ease}
+.lb-action-card:before{content:"";position:absolute;inset:0 auto 0 0;width:3px;background:linear-gradient(#34d399,#087a46);opacity:.0;transition:opacity .2s ease}
+.lb-action-card:hover{transform:translateY(-4px);border-color:rgba(35,185,111,.55);box-shadow:0 17px 40px rgba(0,0,0,.13)}
+.lb-action-card:hover:before{opacity:1}
+.lb-action-feature{grid-column:span 2;min-height:205px;background:radial-gradient(circle at 100% 0,rgba(48,205,127,.17),transparent 43%),linear-gradient(135deg,#0b2618,#103d28);border-color:#20563a;color:#f4fff7}
+.lb-action-icon{width:43px;height:43px;display:grid;place-items:center;border-radius:14px;background:rgba(35,174,105,.13);color:#28b978;font-size:22px;margin-bottom:16px}
+.lb-action-feature .lb-action-icon{background:rgba(142,238,181,.16);color:#a0f0bf}
+.lb-action-card .lb-card-label{font-size:9px;letter-spacing:1.3px;font-weight:900;color:#22a76b}
+.lb-action-feature .lb-card-label{color:#9de9b9}
+.lb-action-card strong{font-size:17px;letter-spacing:-.3px;margin-top:7px}
+.lb-action-card p{font-size:11px;line-height:1.65;color:var(--drg-muted);margin:8px 0 15px;max-width:360px}
+.lb-action-feature p{color:#c2dcca}
+.lb-action-card>b{margin-top:auto;font-size:10px;color:#20a267;font-weight:850}
+.lb-action-feature>b{color:#a0f0bf}
+.lb-owner-note{display:flex;align-items:center;gap:15px;flex-wrap:wrap;margin-top:17px;padding:18px 20px;border:1px solid rgba(36,166,101,.24);border-radius:16px;background:linear-gradient(110deg,rgba(24,147,83,.10),rgba(24,147,83,.025));}
+.lb-owner-note>span{font-size:9px;font-weight:950;letter-spacing:1.4px;color:#20a267}
+.lb-owner-note>strong{flex:1;min-width:220px;font-size:11px;color:var(--drg-text)}
+.lb-owner-note button{border:1px solid rgba(36,166,101,.3);border-radius:10px;padding:10px 13px;background:rgba(29,157,94,.1);color:#22a76b;font-size:10px;font-weight:850;cursor:pointer}
+@media(max-width:1100px){.lb-action-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){.lb-action-grid{grid-template-columns:1fr;gap:10px}.lb-action-feature{grid-column:span 1}.lb-action-card{min-height:180px;padding:18px}.lb-owner-note{align-items:flex-start;flex-direction:column}}
