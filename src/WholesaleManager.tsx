@@ -321,7 +321,7 @@ export default function WholesaleManager({
     }
 
     await loadWarehouses();
-    notify('Warehouse status updated.');
+    notify(warehouse.is_active ? 'Warehouse deleted. Restore it from Deleted Items.' : 'Warehouse restored.');
   }
 
   async function addUnit(e: FormEvent) {
@@ -718,7 +718,7 @@ export default function WholesaleManager({
                   {!warehouse.is_default && (
                     <button type="button" onClick={() => toggleWarehouse(warehouse)}
                       style={{ ...buttonStyle, background: warehouse.is_active ? '#b42318' : '#16834a' }}>
-                      {warehouse.is_active ? 'Deactivate' : 'Activate'}
+                      {warehouse.is_active ? 'Delete' : 'Restore'}
                     </button>
                   )}
                 </div>
