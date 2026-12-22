@@ -518,7 +518,7 @@ useEffect(() => {
             </div>
 
             {menu
-              .filter((item) => item.group === group && canAccessMenuItem(item.name, workspace.role, workspace.permissions) && (workspace.role === 'owner' ? ['Dashboard', 'Deleted Items'].includes(item.name) : item.name === 'Dashboard' || canAccessMenuItem(item.name, workspace.role, workspace.permissions)))
+              .filter((item) => item.group === group && canAccessMenuItem(item.name, workspace.role, workspace.permissions))
               .map((item) => (
                 <button
                   key={item.name}
@@ -828,23 +828,44 @@ function Dashboard({
       </section>
 
       <section className="lb-section-head lb-next-head">
-        <div><span className="lb-overline">BUILD YOUR BUSINESS</span><h2>Workspace setup</h2></div>
-        <span className="lb-setup-note">Start with the essentials</span>
+        <div><span className="lb-overline">OWNER WORKSPACE</span><h2>Manage your business</h2></div>
+        <span className="lb-setup-note">One business · all locations · one owner</span>
       </section>
-      <section className="lb-setup-grid">
-        <button className="lb-setup-card lb-profile-card" onClick={() => setPage('Shop Profile')}>
-          <span className="lb-setup-icon">⌂</span><span className="lb-card-label">STEP 01 · BUSINESS IDENTITY</span>
-          <strong>Business profile</strong><p>Set your business name, logo, currency and contact details.</p><b>Open profile <span>↗</span></b>
+      <section className="lb-action-grid">
+        <button className="lb-action-card lb-action-feature" onClick={() => setPage('Owner Control Center')}>
+          <span className="lb-action-icon">✦</span><span className="lb-card-label">FINANCE & OVERVIEW</span>
+          <strong>Owner Control Center</strong><p>Combined sales, stock value, expenses, profit/loss, branch performance and your separate personal finance.</p><b>Open owner dashboard ↗</b>
         </button>
-        <article className="lb-setup-card">
-          <span className="lb-setup-icon">▤</span><span className="lb-card-label">STEP 02 · INVENTORY BASE</span>
-          <strong>Central warehouse</strong><p>The new warehouse workspace will be built here, ready for China imports and landed costs.</p><small className="lb-planned">PLANNED FOR NEXT BUILD</small>
-        </article>
-        <article className="lb-setup-card">
-          <span className="lb-setup-icon">⌑</span><span className="lb-card-label">STEP 03 · STORE LOCATIONS</span>
-          <strong>Your shops</strong><p>Create and manage your shop locations from one owner-controlled system.</p><small className="lb-planned">PLANNED FOR NEXT BUILD</small>
-        </article>
+        <button className="lb-action-card" onClick={() => setPage('Warehouse & Imports')}>
+          <span className="lb-action-icon">▤</span><span className="lb-card-label">CHINA IMPORTS</span>
+          <strong>Main warehouse</strong><p>Receive imported goods, record landed costs and transfer stock to shops.</p><b>Manage warehouse ↗</b>
+        </button>
+        <button className="lb-action-card" onClick={() => setPage('Business Management')}>
+          <span className="lb-action-icon">⌂</span><span className="lb-card-label">LOCATIONS & SETTINGS</span>
+          <strong>Business management</strong><p>Manage warehouse settings, business details and location-related setup.</p><b>Open management ↗</b>
+        </button>
+        <button className="lb-action-card" onClick={() => setPage('Products')}>
+          <span className="lb-action-icon">◇</span><span className="lb-card-label">CATALOGUE</span>
+          <strong>Products</strong><p>Add new bags, edit details, update prices and remove products.</p><b>Manage products ↗</b>
+        </button>
+        <button className="lb-action-card" onClick={() => setPage('Inventory')}>
+          <span className="lb-action-icon">▦</span><span className="lb-card-label">STOCK CONTROL</span>
+          <strong>Inventory</strong><p>Review shop stock, receive adjustments and track stock movements.</p><b>Manage inventory ↗</b>
+        </button>
+        <button className="lb-action-card" onClick={() => setPage('Sales')}>
+          <span className="lb-action-icon">↗</span><span className="lb-card-label">DAILY OPERATIONS</span>
+          <strong>Sales & POS</strong><p>Record sales, payments and customer purchases at your locations.</p><b>Open sales ↗</b>
+        </button>
+        <button className="lb-action-card" onClick={() => setPage('Expenses')}>
+          <span className="lb-action-icon">₹</span><span className="lb-card-label">BUSINESS FINANCE</span>
+          <strong>Expenses</strong><p>Record operating costs and keep business expenses up to date.</p><b>Manage expenses ↗</b>
+        </button>
+        <button className="lb-action-card" onClick={() => setPage('Reports')}>
+          <span className="lb-action-icon">▥</span><span className="lb-card-label">ANALYTICS</span>
+          <strong>Reports</strong><p>Review sales and business reports across your locations.</p><b>View reports ↗</b>
+        </button>
       </section>
+      <section className="lb-owner-note"><span>PERSONAL POS</span><strong>Your private savings, income and personal expenses are kept separate from business cash.</strong><button onClick={() => setPage('Owner Control Center')}>Open personal finance ↗</button></section>
       <footer className="lb-home-footer"><strong>LADYBUG</strong><span>BAGS STORE</span><i /> Owner-controlled business workspace</footer>
     </div>
   );
