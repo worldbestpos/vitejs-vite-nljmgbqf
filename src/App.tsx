@@ -518,7 +518,7 @@ useEffect(() => {
             </div>
 
             {menu
-              .filter((item) => item.group === group && canAccessMenuItem(item.name, workspace.role, workspace.permissions) && (item.name !== 'Owner Control Center' || workspace.companyName === 'LADYBUG Bags Store'))
+              .filter((item) => item.group === group && canAccessMenuItem(item.name, workspace.role, workspace.permissions) && (workspace.role === 'owner' ? ['Dashboard', 'Deleted Items'].includes(item.name) : item.name === 'Dashboard' || canAccessMenuItem(item.name, workspace.role, workspace.permissions)))
               .map((item) => (
                 <button
                   key={item.name}
@@ -866,218 +866,63 @@ function Dashboard({
   setPage: (page: string) => void;
   t: (key: TranslationKey) => string;
 }) {
-  const stats = [
-    {
-      label: t('totalProducts'),
-      value: counts.products,
-      icon: '▣',
-      color: 'purple',
-      note: t('productsCatalogue'),
-    },
-    {
-      label: t('categories'),
-      value: counts.categories,
-      icon: '▦',
-      color: 'blue',
-      note: t('organizedGroups'),
-    },
-    {
-      label: t('totalSales'),
-      value: counts.sales,
-      icon: '↗',
-      color: 'pink',
-      note: t('recordedSales'),
-    },
-    {
-      label: t('customers'),
-      value: counts.customers,
-      icon: '♙',
-      color: 'teal',
-      note: t('registeredCustomers'),
-    },
+  const money = new Intl.NumberFormat('en-IN', { style: 'currency', currency: workspace.currency || 'NPR', maximumFractionDigits: 0 });
+  const tiles = [
+    { label: 'Products in catalogue', value: counts.products, icon: '▣', tone: 'green', hint: 'Your product list' },
+    { label: 'Recorded sales', value: counts.sales, icon: '↗', tone: 'mint', hint: 'Sales history' },
+    { label: 'Customers', value: counts.customers, icon: '♙', tone: 'gold', hint: 'Customer records' },
+    { label: 'Categories', value: counts.categories, icon: '▦', tone: 'slate', hint: 'Product groups' },
   ];
-
-  const quickActions = [
-    {
-      label: t('newSale'),
-      page: 'Sales',
-      icon: '＋',
-      color: 'purple',
-    },
-    {
-      label: t('addProduct'),
-      page: 'Products',
-      icon: '▣',
-      color: 'blue',
-    },
-    {
-      label: t('manageStock'),
-      page: 'Inventory',
-      icon: '▤',
-      color: 'orange',
-    },
-    {
-      label: t('addExpense'),
-      page: 'Expenses',
-      icon: '₹',
-      color: 'pink',
-    },
-  ];
-
   return (
-    <div className="drg-dashboard">
-      <div className="drg-welcome-banner">
-        <div className="drg-welcome-copy">
-          <span className="drg-welcome-tag">
-            {t('yourBusinessAtGlance')}
-          </span>
-
-          <h1>{t('welcomeBack')}</h1>
-
-          <p>
-            {workspace.companyName} overview. Keep your business moving forward.
-          </p>
-
-          <button
-            className="drg-welcome-button"
-            onClick={() => setPage('Reports')}
-          >
-            {t('exploreReports')} <span>→</span>
-          </button>
-        </div>
-
-        <div className="drg-welcome-art" aria-hidden="true">
-          <div className="drg-art-orbit orbit-one" />
-          <div className="drg-art-orbit orbit-two" />
-          <div className="drg-art-center">
-            {workspace.logoUrl ? <img src={workspace.logoUrl} alt={`${workspace.companyName} logo`} /> : <span>{workspace.companyName.slice(0, 2).toUpperCase()}</span>}
-          </div>
-          <span className="drg-art-star star-one">✦</span>
-          <span className="drg-art-star star-two">✧</span>
-          <span className="drg-art-star star-three">✦</span>
-        </div>
-      </div>
-
-      <div className="drg-section-heading">
-        <div>
-          <span className="drg-section-kicker">
-            {t('businessOverview')}
-          </span>
-
-          <h2>{t('workspaceSnapshot')}</h2>
-        </div>
-
-        <span className="drg-live-label">
-          <span className="drg-live-dot" />
-          {t('liveDatabaseCounts')}
-        </span>
-      </div>
-
-      <div className="drg-stat-grid">
-        {stats.map((stat) => (
-          <div
-            className={`drg-stat-card ${stat.color}`}
-            key={stat.label}
-          >
-            <div className="drg-stat-top">
-              <span>{stat.label}</span>
-              <span className="drg-stat-icon">{stat.icon}</span>
-            </div>
-
-            <strong className="drg-stat-value">
-              {stat.value.toLocaleString()}
-            </strong>
-
-            <small>{stat.note}</small>
-
-            <div className="drg-stat-decoration" />
-          </div>
-        ))}
-      </div>
-
-      <LocationStockOverview companyId={workspace.companyId} branchId={workspace.branchId} currency={workspace.currency} canViewAll={workspace.role === 'owner'} />
-
-      <div className="drg-dashboard-columns">
-        <div className="drg-panel drg-quick-panel">
-          <div className="drg-panel-heading">
-            <div>
-              <span className="drg-section-kicker">
-                {t('getThingsDone')}
-              </span>
-
-              <h2>{t('quickActions')}</h2>
-            </div>
-
-            <span className="drg-heading-symbol">✦</span>
-          </div>
-
-          <div className="drg-quick-grid">
-            {quickActions.map((action) => (
-              <button
-                key={action.page}
-                className={`drg-quick-action ${action.color}`}
-                onClick={() => setPage(action.page)}
-              >
-                <span className="drg-quick-icon">
-                  {action.icon}
-                </span>
-
-                <strong>{action.label}</strong>
-
-                <span className="drg-quick-arrow">↗</span>
-              </button>
-            ))}
+    <div className="lb-home">
+      <section className="lb-hero">
+        <div className="lb-hero-copy">
+          <span className="lb-overline">OWNER WORKSPACE · NEPAL</span>
+          <h1>Your business.<br /><em>One clear view.</em></h1>
+          <p>Welcome to your new LADYBUG Bags Store dashboard. This is the central place to build and manage your business.</p>
+          <div className="lb-hero-actions">
+            <button onClick={() => setPage('Shop Profile')}>Set up business profile <span>↗</span></button>
+            <button className="lb-quiet-action" onClick={() => setPage('Deleted Items')}>View deleted items</button>
           </div>
         </div>
-
-        <div className="drg-panel drg-workspace-panel">
-          <div className="drg-panel-heading">
-            <div>
-              <span className="drg-section-kicker">
-                {t('workspaceDetails')}
-              </span>
-
-              <h2>{t('businessInformation')}</h2>
-            </div>
-
-            <span className="drg-heading-symbol">⌂</span>
-          </div>
-
-          <div className="drg-info-list">
-            <div>
-              <span>{t('company')}</span>
-              <strong>{workspace.companyName}</strong>
-            </div>
-
-            <div>
-              <span>{t('branch')}</span>
-              <strong>{workspace.branchName}</strong>
-            </div>
-
-            <div>
-              <span>{t('yourRole')}</span>
-              <strong>{workspace.role}</strong>
-            </div>
-
-            <div>
-              <span>{t('currency')}</span>
-              <strong>{workspace.currency}</strong>
-            </div>
-          </div>
-
-          <button
-            className="drg-text-button"
-            onClick={() => setPage('Settings')}
-          >
-            {t('customizeWorkspace')} <span>→</span>
-          </button>
+        <div className="lb-hero-mark" aria-hidden="true">
+          <div className="lb-orbit lb-orbit-a" /><div className="lb-orbit lb-orbit-b" />
+          <div className="lb-mark-core">LB<span>✦</span></div>
+          <i className="lb-spark lb-spark-a">✦</i><i className="lb-spark lb-spark-b">✧</i>
         </div>
-      </div>
+        <div className="lb-hero-foot"><span className="lb-pulse" /> CENTRAL OWNER DASHBOARD <span>•</span> {workspace.currency}</div>
+      </section>
 
-      <div className="drg-dashboard-footer">
-        <span>✦ LADYBUG BAGS STORE</span>
-        <span>{t('manageSmarter')}</span>
-      </div>
+      <section className="lb-section-head">
+        <div><span className="lb-overline">LIVE WORKSPACE</span><h2>Business snapshot</h2></div>
+        <span className="lb-updated"><span className="lb-pulse" /> Connected to your database</span>
+      </section>
+      <section className="lb-metric-grid">
+        {tiles.map((tile) => <article className={`lb-metric lb-${tile.tone}`} key={tile.label}>
+          <div className="lb-metric-top"><span>{tile.label}</span><b>{tile.icon}</b></div>
+          <strong>{tile.value.toLocaleString()}</strong><small>{tile.hint}</small>
+        </article>)}
+      </section>
+
+      <section className="lb-section-head lb-next-head">
+        <div><span className="lb-overline">BUILD YOUR BUSINESS</span><h2>Workspace setup</h2></div>
+        <span className="lb-setup-note">Start with the essentials</span>
+      </section>
+      <section className="lb-setup-grid">
+        <button className="lb-setup-card lb-profile-card" onClick={() => setPage('Shop Profile')}>
+          <span className="lb-setup-icon">⌂</span><span className="lb-card-label">STEP 01 · BUSINESS IDENTITY</span>
+          <strong>Business profile</strong><p>Set your business name, logo, currency and contact details.</p><b>Open profile <span>↗</span></b>
+        </button>
+        <article className="lb-setup-card">
+          <span className="lb-setup-icon">▤</span><span className="lb-card-label">STEP 02 · INVENTORY BASE</span>
+          <strong>Central warehouse</strong><p>The new warehouse workspace will be built here, ready for China imports and landed costs.</p><small className="lb-planned">PLANNED FOR NEXT BUILD</small>
+        </article>
+        <article className="lb-setup-card">
+          <span className="lb-setup-icon">⌑</span><span className="lb-card-label">STEP 03 · STORE LOCATIONS</span>
+          <strong>Your shops</strong><p>Create and manage your shop locations from one owner-controlled system.</p><small className="lb-planned">PLANNED FOR NEXT BUILD</small>
+        </article>
+      </section>
+      <footer className="lb-home-footer"><strong>LADYBUG</strong><span>BAGS STORE</span><i /> Owner-controlled business workspace</footer>
     </div>
   );
 }
