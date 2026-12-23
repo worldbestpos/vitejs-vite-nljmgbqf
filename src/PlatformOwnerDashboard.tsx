@@ -219,6 +219,26 @@ export default function PlatformOwnerDashboard({
     } finally { setSaving(false); }
   }
 
+  async function permanentlyDeleteShop(shop: Shop) {
+    const confirmed = window.confirm(
+      `PERMANENTLY DELETE "${shop.company_name}"? This removes the shop and ALL its products, inventory, customers, staff memberships, sales, purchases, expenses and other records. This cannot be undone.`
+    );
+    if (!confirmed) return;
+    setSaving(true); setError(''); setNotice('');
+    try {
+      const { error: deleteError } = await supabase.rpc('platform_delete_shop', { p_company_id: shop.id });
+      if (deleteError) throw deleteError;
+      if (selectedId === shop.id) {
+        setSelectedId('');
+        setEditing(false);
+      }
+      setNotice(`"${shop.company_name}" and all records belonging to it were permanently deleted.`);
+      await refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not permanently delete this shop.');
+    } finally { setSaving(false); }
+  }
+
   async function inviteStaff(event: FormEvent) {
     event.preventDefault();
     if (!selectedShop || !selectedBranch) return;
@@ -300,12 +320,13 @@ export default function PlatformOwnerDashboard({
       <section className="platform-shop-grid">
         {loading ? <div className="platform-panel platform-loading">Loading shop information…</div> : shops.length === 0 ? <div className="platform-panel platform-loading">No shops found yet. Create your first shop above.</div> : shops.map(shop => {
           const item = stats.find(stat => stat.company_id === shop.id);
-          return <button key={shop.id} className={`platform-shop-card ${selectedId === shop.id ? 'selected' : ''}`} onClick={() => { setSelectedId(shop.id); setEditing(false); }}>
+          return <article key={shop.id} className={`platform-shop-card ${selectedId === shop.id ? 'selected' : ''}`} role="button" tabIndex={0} onClick={() => { setSelectedId(shop.id); setEditing(false); }} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); setSelectedId(shop.id); setEditing(false); } }}>
             <div className="platform-shop-card-top"><div className="platform-shop-logo">{shop.logo_url ? <img src={shop.logo_url} alt="" /> : shop.company_name.slice(0, 2).toUpperCase()}</div><span className={`platform-status ${shop.status}`}>{shop.status}</span></div>
             <h3>{shop.company_name}</h3><p>{shop.contact_email || 'No contact email added'}</p>
             <div className="platform-shop-metrics"><div><strong>{item?.sales_count ?? 0}</strong><small>Sales</small></div><div><strong>{item?.products_count ?? 0}</strong><small>Products</small></div><div><strong>{item?.customers_count ?? 0}</strong><small>Customers</small></div></div>
             <div className="platform-shop-total">Sales total <strong>{money(Number(item?.sales_total ?? 0), shop.currency || 'NPR')}</strong></div>
-          </button>;
+            <div className="platform-shop-card-actions"><button type="button" className="platform-delete-shop-button" disabled={saving} onClick={event => { event.stopPropagation(); void permanentlyDeleteShop(shop); }}>Delete shop permanently</button></div>
+          </article>;
         })}
       </section>
 
