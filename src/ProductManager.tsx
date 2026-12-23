@@ -979,7 +979,7 @@ export default function ProductManager({
                         onClick={() => toggleCategory(c)}
                       >
                         {c.is_active
-                          ? tr('Archive', 'अभिलेखमा राख्नुहोस्')
+                          ? tr('Delete', 'हटाउनुहोस्')
                           : tr('Restore', 'पुनः सक्रिय गर्नुहोस्')}
                       </button>
                     </td>
