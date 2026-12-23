@@ -79,7 +79,13 @@ export default function SalesManager({ companyId, branchId, currency }: Props) {
 
   const locale = ne ? 'ne-NP' : 'en-IN';
 
-  const [tab, setTab] = useState<'new' | 'history'>('new');
+  const [tab, setTab] = useState<'new' | 'history' | 'cash-close'>('new');
+  const [cashExpected, setCashExpected] = useState(0);
+  const [cashCounted, setCashCounted] = useState('');
+  const [cashNotes, setCashNotes] = useState('');
+  const [cashClosing, setCashClosing] = useState<any>(null);
+  const [cashCloseLoading, setCashCloseLoading] = useState(false);
+  const [cashCloseSaving, setCashCloseSaving] = useState(false);
   const [products, setProducts] = useState<Product[]>([]);
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [cart, setCart] = useState<CartItem[]>([]);
@@ -96,6 +102,10 @@ export default function SalesManager({ companyId, branchId, currency }: Props) {
   const [message, setMessage] = useState('');
   const [lastBill, setLastBill] = useState<any>(null);
   const [selectedSale, setSelectedSale] = useState<Sale | null>(null);
+  const [pendingSerialSale, setPendingSerialSale] = useState<{id:string;bill_number:string;items:{product_id:string;product_name:string;quantity:number}[]}|null>(null);
+  const [serialScan, setSerialScan] = useState('');
+  const [serialAssigned, setSerialAssigned] = useState<Record<string,number>>({});
+  const [serialSaving, setSerialSaving] = useState(false);
 
   const [showCustomerForm, setShowCustomerForm] = useState(false);
   const [newCustomerName, setNewCustomerName] = useState('');
@@ -226,6 +236,35 @@ export default function SalesManager({ companyId, branchId, currency }: Props) {
   useEffect(() => {
     loadData();
   }, [companyId, branchId]);
+
+  async function loadCashClosing() {
+    setCashCloseLoading(true); setError('');
+    try {
+      const now = new Date(), start = new Date(now.getFullYear(),now.getMonth(),now.getDate()), end = new Date(now.getFullYear(),now.getMonth(),now.getDate()+1);
+      const businessDate = `${start.getFullYear()}-${String(start.getMonth()+1).padStart(2,'0')}-${String(start.getDate()).padStart(2,'0')}`;
+      const [{data:rows,error:salesError},{data:closing,error:closingError}] = await Promise.all([
+        supabase.from('sales').select('paid_amount,payment_method,status').eq('company_id',companyId).eq('branch_id',branchId).gte('sale_date',start.toISOString()).lt('sale_date',end.toISOString()),
+        supabase.from('daily_cash_closings').select('*').eq('company_id',companyId).eq('branch_id',branchId).eq('business_date',businessDate).order('created_at',{ascending:false}).limit(1).maybeSingle()
+      ]);
+      if(salesError)throw salesError;if(closingError)throw closingError;
+      setCashExpected((rows||[]).reduce((sum:number,sale:any)=>['cancelled','void','draft'].includes(String(sale.status||'').toLowerCase())?sum:String(sale.payment_method||'').toLowerCase()==='cash'?sum+Number(sale.paid_amount||0):sum,0));
+      setCashClosing(closing||null);setCashCounted(closing?String(closing.counted_cash):'');setCashNotes(closing?.notes||'');
+    }catch(err:any){setError(err.message||tr('Unable to load cash closing.','नगद मिलान लोड गर्न सकिएन।'));}
+    finally{setCashCloseLoading(false);}
+  }
+  useEffect(()=>{if(tab==='cash-close')void loadCashClosing();},[tab,companyId,branchId]);
+  async function saveCashClosing(){
+    const counted=Number(cashCounted);
+    if(cashCounted.trim()===''||!Number.isFinite(counted)||counted<0){setError(tr('Enter a valid counted cash amount.','गनेको नगद रकम सही लेख्नुहोस्।'));return;}
+    setCashCloseSaving(true);setError('');setMessage('');
+    try{
+      const {data:authData,error:authError}=await supabase.auth.getUser();if(authError)throw authError;if(!authData.user)throw new Error(tr('Please sign in again.','कृपया फेरि लगइन गर्नुहोस्।'));
+      const now=new Date(),businessDate=`${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`;
+      const {error:saveError}=await supabase.from('daily_cash_closings').upsert({company_id:companyId,branch_id:branchId,business_date:businessDate,staff_user_id:authData.user.id,expected_cash:cashExpected,counted_cash:counted,notes:cashNotes.trim()||null},{onConflict:'company_id,branch_id,business_date,staff_user_id'});
+      if(saveError)throw saveError;setMessage(tr('Daily cash closing saved.','आजको नगद मिलान सुरक्षित भयो।'));await loadCashClosing();
+    }catch(err:any){setError(err.message||tr('Could not save cash closing.','नगद मिलान सुरक्षित गर्न सकिएन।'));}
+    finally{setCashCloseSaving(false);}
+  }
 
   const filteredProducts = useMemo(() => {
     const term = search.toLowerCase().trim();
@@ -491,6 +530,12 @@ export default function SalesManager({ companyId, branchId, currency }: Props) {
         items: [...cart],
         date: new Date().toISOString(),
       });
+      const {data:autoAssigned}=await supabase.from('bag_units').select('product_id').eq('company_id',companyId).eq('sale_id',data.sale_id).eq('status','sold');
+      const autoCounts:Record<string,number>={};
+      for(const unit of autoAssigned||[]) autoCounts[unit.product_id]=(autoCounts[unit.product_id]||0)+1;
+      setPendingSerialSale({id:data.sale_id,bill_number:data.bill_number,items:cart.map(item=>({product_id:item.product.id,product_name:item.product.product_name,quantity:item.quantity}))});
+      setSerialAssigned(autoCounts);
+      setSerialScan('');
 
       setCart([]);
       setCustomerId('');
@@ -511,6 +556,32 @@ export default function SalesManager({ companyId, branchId, currency }: Props) {
     } finally {
       setSaving(false);
     }
+  }
+
+
+  async function assignScannedSerial() {
+    if (!pendingSerialSale || !serialScan.trim()) return;
+    setSerialSaving(true); setError('');
+    try {
+      const code = serialScan.trim().toUpperCase();
+      const {data:unit,error:lookupError} = await supabase.from('bag_units')
+        .select('id,product_id,serial_code').eq('company_id',companyId).eq('branch_id',branchId)
+        .eq('serial_code',code).eq('status','in_stock').maybeSingle();
+      if (lookupError) throw lookupError;
+      if (!unit) throw new Error('Serial not found at this shop, or it has already been sold/transferred.');
+      const saleItem = pendingSerialSale?.items.find(item=>item.product_id===unit.product_id);
+      if (!saleItem) throw new Error('This bag product is not included on bill '+pendingSerialSale.bill_number+'.');
+      const {count,error:countError}=await supabase.from('bag_units').select('id',{count:'exact',head:true})
+        .eq('company_id',companyId).eq('sale_id',pendingSerialSale.id).eq('product_id',unit.product_id).eq('status','sold');
+      if(countError)throw countError;
+      if((count||0)>=saleItem.quantity)throw new Error('All units of this product on this bill already have serials assigned.');
+      const {error:assignError}=await supabase.rpc('pos_mark_bag_unit_sold',{p_company_id:companyId,p_unit_id:unit.id,p_sale_id:pendingSerialSale.id});
+      if(assignError)throw assignError;
+      setSerialAssigned(current=>({...current,[unit.product_id]:(current[unit.product_id]||0)+1}));
+      setSerialScan('');
+      setMessage('Serial '+unit.serial_code+' assigned to '+pendingSerialSale.bill_number+'.');
+    } catch(err:any) { setError(err.message||'Could not assign this bag serial.'); }
+    finally { setSerialSaving(false); }
   }
 
   async function openSale(sale: Sale) {
@@ -820,10 +891,24 @@ export default function SalesManager({ companyId, branchId, currency }: Props) {
                   </div>
                 </div>
 
+
                 <button style={styles.goldButton} onClick={() => printReceipt(lastBill)}>
                   {tr('Print Receipt', 'रसिद प्रिन्ट गर्नुहोस्')}
                 </button>
               </div>
+              {pendingSerialSale && pendingSerialSale.id===lastBill.sale_id && <div style={{marginTop:14,paddingTop:12,borderTop:'1px solid #e5e8ed'}}>
+                <b>Bag serials linked to this bill</b>
+                <div style={styles.muted}>Registered bag barcodes are assigned automatically during checkout. Scan only any remaining unregistered physical units.</div>
+                {pendingSerialSale?.items.some(item=>(serialAssigned[item.product_id]||0)<item.quantity) && <div style={{display:'flex',gap:8,marginTop:10,flexWrap:'wrap'}}>
+                  <input autoFocus value={serialScan} onChange={e=>setSerialScan(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();void assignScannedSerial();}}} placeholder="Scan remaining serial and press Enter" style={{...styles.input,flex:'1 1 220px'}}/>
+                  <button disabled={serialSaving||!serialScan.trim()} style={styles.button} onClick={()=>void assignScannedSerial()}>{serialSaving?'Saving…':'Assign serial'}</button>
+                </div>}
+                {!pendingSerialSale?.items.some(item=>(serialAssigned[item.product_id]||0)<item.quantity)&&<div style={{fontSize:12,color:'#167c48',marginTop:8}}>All units on this bill have serials assigned.</div>}
+                <div style={{display:'grid',gap:5,marginTop:10}}>
+                  {pendingSerialSale?.items.map(item=><div key={item.product_id} style={{display:'flex',justifyContent:'space-between',gap:8,fontSize:12}}><span>{item.product_name}</span><b>{serialAssigned[item.product_id]||0} / {item.quantity} scanned</b></div>)}
+                </div>
+                <button style={{...styles.secondaryButton,marginTop:8}} onClick={()=>setPendingSerialSale(null)}>Finish serial scanning</button>
+              </div>}
             </div>
           )}
 
@@ -1103,6 +1188,26 @@ export default function SalesManager({ companyId, branchId, currency }: Props) {
             </section>
           </div>
         </>
+      )}
+
+      {!loading && tab === 'cash-close' && (
+        <section style={styles.panel}>
+          <h3 style={{marginTop:0}}>{tr('Daily Cash Closing','दैनिक नगद मिलान')}</h3>
+          <p style={styles.muted}>{tr('Compare today’s cash sales with the physical cash in the drawer. Bank, card and wallet payments are excluded.','आजको नगद बिक्री र क्यास ड्रअरमा भएको नगद तुलना गर्नुहोस्। बैंक, कार्ड र वालेट समावेश हुँदैन।')}</p>
+          {cashCloseLoading?<p style={styles.muted}>{tr('Loading cash figures…','नगद विवरण लोड हुँदैछ…')}</p>:<>
+            <div style={styles.grid}>
+              <div style={styles.product}><span style={styles.muted}>{tr('Expected cash','अपेक्षित नगद')}</span><strong style={{fontSize:22}}>{money(cashExpected)}</strong></div>
+              <div style={styles.product}><span style={styles.muted}>{tr('Counted cash','गनेको नगद')}</span><strong style={{fontSize:22}}>{cashCounted===''?'—':money(Number(cashCounted))}</strong></div>
+              <div style={styles.product}><span style={styles.muted}>{tr('Difference','फरक')}</span><strong style={{fontSize:22,color:cashCounted===''?'#64748b':Number(cashCounted)-cashExpected<0?'#dc2626':'#15803d'}}>{cashCounted===''?'—':money(Number(cashCounted)-cashExpected)}</strong></div>
+            </div>
+            <div style={{display:'grid',gap:12,maxWidth:520,marginTop:18}}>
+              <label style={styles.label}>{tr('Cash physically counted','वास्तवमा गनेको नगद')}<input type="number" min="0" step="0.01" value={cashCounted} onChange={e=>setCashCounted(e.target.value)} style={styles.input}/></label>
+              <label style={styles.label}>{tr('Notes (optional)','कैफियत (ऐच्छिक)')}<textarea value={cashNotes} onChange={e=>setCashNotes(e.target.value)} rows={3} style={styles.input}/></label>
+              {cashClosing&&<p style={styles.muted}>{tr('Last saved','अन्तिम सुरक्षित समय')}: {new Date(cashClosing.created_at).toLocaleString(locale)}</p>}
+              <button style={styles.goldButton} disabled={cashCloseSaving} onClick={saveCashClosing}>{cashCloseSaving?tr('Saving…','सुरक्षित हुँदैछ…'):tr('Save Daily Closing','दैनिक मिलान सुरक्षित गर्नुहोस्')}</button>
+            </div>
+          </>}
+        </section>
       )}
 
       {!loading && tab === 'history' && (

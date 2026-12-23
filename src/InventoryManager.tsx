@@ -14,6 +14,7 @@ type Props = {
   currency: string;
 };
 
+type Branch = { id: string; branch_name: string };
 type Product = {
   id: string;
   product_name: string;
@@ -53,11 +54,18 @@ export default function InventoryManager({
     ne ? nepali : english;
 
   const [products, setProducts] = useState<Product[]>([]);
+  const [branches, setBranches] = useState<Branch[]>([]);
+  const [destinationBranchId, setDestinationBranchId] = useState('');
+  const [transferProductId, setTransferProductId] = useState('');
+  const [transferQuantity, setTransferQuantity] = useState('');
+  const [transferNotes, setTransferNotes] = useState('');
+  const [transferring, setTransferring] = useState(false);
   const [stocks, setStocks] = useState<Stock[]>([]);
   const [movements, setMovements] = useState<Movement[]>([]);
 
   const [productId, setProductId] = useState('');
   const [movementType, setMovementType] = useState('opening');
+  const [damageReason, setDamageReason] = useState('damaged');
   const [quantity, setQuantity] = useState('');
   const [unitCost, setUnitCost] = useState('');
   const [notes, setNotes] = useState('');
@@ -90,7 +98,7 @@ export default function InventoryManager({
     setLoading(true);
     setError('');
 
-    const [productResult, stockResult, movementResult] = await Promise.all([
+    const [productResult, stockResult, movementResult, branchResult] = await Promise.all([
       supabase
         .from('products')
         .select('id, product_name, sku, unit, purchase_price')
@@ -115,6 +123,13 @@ export default function InventoryManager({
         .eq('branch_id', branchId)
         .order('created_at', { ascending: false })
         .limit(100),
+
+      supabase
+        .from('branches')
+        .select('id, branch_name')
+        .eq('company_id', companyId)
+        .eq('is_active', true)
+        .order('branch_name'),
     ]);
 
     if (productResult.error) {
@@ -136,6 +151,14 @@ export default function InventoryManager({
       setReorderValues(values);
     }
 
+    if (branchResult.error) {
+      setError(branchResult.error.message);
+    } else {
+      const availableBranches = (branchResult.data || []) as Branch[];
+      setBranches(availableBranches);
+      setDestinationBranchId(current => current || availableBranches.find(b => b.id !== branchId)?.id || '');
+    }
+
     if (movementResult.error) {
       setError(movementResult.error.message);
     } else {
@@ -153,6 +176,14 @@ export default function InventoryManager({
     setProductId(id);
     const selected = products.find((p) => p.id === id);
     setUnitCost(selected ? String(selected.purchase_price || 0) : '');
+  }
+
+  async function getRecorderLabel() {
+    const { data } = await supabase.auth.getUser();
+    const user = data.user;
+    if (!user) return 'Unknown user';
+    const { data: profile } = await supabase.from('profiles').select('full_name').eq('id', user.id).maybeSingle();
+    return profile?.full_name?.trim() || user.email || `User ${user.id.slice(0, 8)}`;
   }
 
   async function handleStockSubmit(e: FormEvent<HTMLFormElement>) {
@@ -190,6 +221,18 @@ export default function InventoryManager({
         ? -amount
         : amount;
 
+    if (movementType === 'damage' && !damageReason) {
+      setError(tr('Please select a damage or loss reason.', 'क्षति वा हराउनुको कारण छान्नुहोस्।'));
+      return;
+    }
+
+    const movementNotes = movementType === 'damage'
+      ? `[${damageReason === 'broken' ? 'BROKEN' : damageReason === 'damaged' ? 'DAMAGED' : damageReason === 'missing' ? 'MISSING' : 'OTHER'}] ${notes.trim()}`.trim()
+      : notes.trim();
+
+    const recorder = await getRecorderLabel();
+    const attributedNotes = [movementNotes, `Recorded by: ${recorder}`].filter(Boolean).join(' · ');
+
     const rpcMovementType =
       movementType === 'reduce' ? 'adjustment' : movementType;
 
@@ -202,7 +245,7 @@ export default function InventoryManager({
       p_quantity_delta: delta,
       p_movement_type: rpcMovementType,
       p_unit_cost: cost,
-      p_notes: notes.trim() || null,
+      p_notes: attributedNotes,
     });
 
     setSaving(false);
@@ -217,7 +260,41 @@ export default function InventoryManager({
     );
     setQuantity('');
     setNotes('');
+    setDamageReason('damaged');
 
+    await loadData();
+  }
+
+  async function handleTransfer(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setError('');
+    setMessage('');
+    const amount = Number(transferQuantity);
+    if (!transferProductId || !destinationBranchId || destinationBranchId === branchId || !Number.isFinite(amount) || amount <= 0) {
+      setError(tr('Choose a product, a different destination and a valid quantity.', 'सामान, फरक गन्तव्य र सही परिमाण छान्नुहोस्।'));
+      return;
+    }
+    const available = Number(stockFor(transferProductId)?.quantity_on_hand || 0) - Number(stockFor(transferProductId)?.quantity_reserved || 0);
+    if (amount > available) {
+      setError(tr('Transfer quantity exceeds available stock at this location.', 'स्थानमा उपलब्ध स्टकभन्दा बढी परिमाण सार्न मिल्दैन।'));
+      return;
+    }
+    const recorder = await getRecorderLabel();
+    const attributedTransferNotes = [transferNotes.trim(), `Recorded by: ${recorder}`].filter(Boolean).join(' · ');
+    setTransferring(true);
+    const { error: transferError } = await supabase.rpc('pos_transfer_stock', {
+      p_company_id: companyId,
+      p_source_branch_id: branchId,
+      p_destination_branch_id: destinationBranchId,
+      p_product_id: transferProductId,
+      p_quantity: amount,
+      p_notes: attributedTransferNotes,
+    });
+    setTransferring(false);
+    if (transferError) { setError(transferError.message); return; }
+    setMessage(tr('Stock transfer completed.', 'स्टक स्थानान्तरण सफल भयो।'));
+    setTransferQuantity('');
+    setTransferNotes('');
     await loadData();
   }
 
@@ -453,6 +530,18 @@ export default function InventoryManager({
             </select>
           </label>
 
+          {movementType === 'damage' && (
+            <label style={label}>
+              {tr('Damage / loss reason', 'क्षति / हराउनुको कारण')}
+              <select style={input} value={damageReason} onChange={(e) => setDamageReason(e.target.value)} required>
+                <option value="broken">{tr('Broken', 'भाँचिएको')}</option>
+                <option value="damaged">{tr('Damaged', 'बिग्रिएको')}</option>
+                <option value="missing">{tr('Missing / lost', 'हराएको')}</option>
+                <option value="other">{tr('Other', 'अन्य')}</option>
+              </select>
+            </label>
+          )}
+
           <label style={label}>
             {tr('Quantity', 'परिमाण')}
             <input
@@ -501,6 +590,34 @@ export default function InventoryManager({
             {saving
               ? tr('Saving...', 'सेभ हुँदैछ...')
               : tr('Save Stock Movement', 'स्टक कारोबार सेभ गर्नुहोस्')}
+          </button>
+        </form>
+      </div>
+
+      <div style={panel}>
+        <h3 style={{ marginTop: 0 }}>{tr('Transfer Stock to Another Location', 'अर्को स्थानमा स्टक पठाउनुहोस्')}</h3>
+        <p style={muted}>{tr('Move stock from this location to another active branch. Both sides are recorded in stock history.', 'यस स्थानबाट अर्को सक्रिय शाखामा स्टक सार्नुहोस्। दुवै पक्षको कारोबार इतिहासमा रेकर्ड हुन्छ।')}</p>
+        <form onSubmit={handleTransfer} style={formGrid}>
+          <label style={label}>{tr('Product', 'सामान')}
+            <select style={input} value={transferProductId} onChange={e => setTransferProductId(e.target.value)} required>
+              <option value="">{tr('Select product', 'सामान छान्नुहोस्')}</option>
+              {products.map(p => <option key={p.id} value={p.id}>{p.product_name} {p.sku ? '(' + p.sku + ')' : ''}</option>)}
+            </select>
+          </label>
+          <label style={label}>{tr('Destination location', 'गन्तव्य स्थान')}
+            <select style={input} value={destinationBranchId} onChange={e => setDestinationBranchId(e.target.value)} required>
+              <option value="">{tr('Select destination', 'गन्तव्य छान्नुहोस्')}</option>
+              {branches.filter(b => b.id !== branchId).map(b => <option key={b.id} value={b.id}>{b.branch_name}</option>)}
+            </select>
+          </label>
+          <label style={label}>{tr('Quantity to transfer', 'स्थानान्तरण परिमाण')}
+            <input style={input} type="number" min="0.001" step="0.001" value={transferQuantity} onChange={e => setTransferQuantity(e.target.value)} required />
+          </label>
+          <label style={{ ...label, gridColumn: '1 / -1' }}>{tr('Reference / Notes', 'सन्दर्भ / कैफियत')}
+            <input style={input} value={transferNotes} onChange={e => setTransferNotes(e.target.value)} />
+          </label>
+          <button type="submit" style={button} disabled={transferring || branches.filter(b => b.id !== branchId).length === 0}>
+            {transferring ? tr('Transferring...', 'स्थानान्तरण हुँदैछ...') : tr('Transfer Stock', 'स्टक स्थानान्तरण गर्नुहोस्')}
           </button>
         </form>
       </div>
