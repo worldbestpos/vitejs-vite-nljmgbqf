@@ -19,3 +19,5 @@
 .platform-primary-button{background:linear-gradient(120deg,#087a46,#19a866);border-color:#15945b}
 .platform-kpi.purple,.platform-kpi.blue{border-top-color:#15945b}
 .platform-page{color:#14251a}
+
+.platform-shop-card{display:block;width:100%;font:inherit;cursor:pointer}.platform-shop-card:focus-visible{outline:3px solid #9a7be5;outline-offset:3px}.platform-shop-card-actions{display:flex;justify-content:flex-end;margin-top:14px;padding-top:12px;border-top:1px solid #f0edf4}.platform-delete-shop-button{border:1px solid #f0b8bf;border-radius:9px;padding:9px 12px;background:#fff1f2;color:#b42335;font-size:11px;font-weight:800;cursor:pointer}.platform-delete-shop-button:disabled{opacity:.55;cursor:wait}
