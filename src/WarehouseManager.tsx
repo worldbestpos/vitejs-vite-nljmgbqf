@@ -8,7 +8,7 @@ type Branch = { id: string; branch_name: string };
 type Stock = { id: string; warehouse_id: string; product_id: string; quantity_on_hand: number; quantity_reserved: number; average_cost: number };
 type Receipt = { id: string; product_id: string; warehouse_id: string; supplier_name: string | null; origin_country: string; invoice_reference: string | null; quantity: number; total_landed_cost: number; landed_unit_cost: number; purchase_currency:string; exchange_rate:number; goods_cost_foreign:number; received_at: string };
 
-type Props = { companyId: string; branchId: string; currency: string };
+type Props = { companyId: string; branchId: string; currency: string; canManage?: boolean };
 
 function readCsvRows(source: string): string[][] {
   const rows: string[][] = []; let row: string[] = []; let cell = ''; let quoted = false;
@@ -24,7 +24,7 @@ function readCsvRows(source: string): string[][] {
 
 const initialCosts = { goods: '0', freight: '0', customs: '0', clearance: '0', transport: '0', other: '0' };
 
-export default function WarehouseManager({ companyId, branchId, currency }: Props) {
+export default function WarehouseManager({ companyId, branchId, currency, canManage = false }: Props) {
   const [products, setProducts] = useState<Product[]>([]);
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
   const [branches, setBranches] = useState<Branch[]>([]);
@@ -90,6 +90,7 @@ export default function WarehouseManager({ companyId, branchId, currency }: Prop
 
   useEffect(() => { void load(); }, [companyId]);
 
+  async function deleteWarehouse(warehouse:Warehouse){if(!canManage)return;if(!window.confirm('Delete warehouse '+warehouse.warehouse_name+'? Active warehouse lists will hide it; import and stock history are preserved.'))return;setSaving(true);setError('');setNotice('');const {error:e}=await supabase.from('warehouses').update({is_active:false}).eq('id',warehouse.id).eq('company_id',companyId);setSaving(false);if(e){setError(e.message);return;}setNotice(warehouse.warehouse_name+' deleted. Historical records were preserved.');if(warehouseId===warehouse.id)setWarehouseId('');await load();}
   async function receive(e: FormEvent) {
     e.preventDefault(); setSaving(true); setError(''); setNotice('');
     try {
@@ -215,11 +216,7 @@ export default function WarehouseManager({ companyId, branchId, currency }: Prop
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
         {(['receive','batch','transfer','stock','history'] as const).map(v => <button key={v} onClick={() => setTab(v)} style={{ padding: '10px 14px', borderRadius: 9, border: '1px solid #25865a', background: tab === v ? '#147a4c' : 'transparent', color: 'inherit', fontWeight: 700 }}>{({receive:'Receive one product',batch:'Bulk shipment import',transfer:'Send to shop',stock:'Warehouse stock',history:'Import history'} as const)[v]}</button>)}
       </div>
-      <label style={{ display: 'grid', gap: 6, maxWidth: 420 }}>Warehouse
-        <select value={warehouseId} onChange={e => setWarehouseId(e.target.value)} style={{ padding: 11, borderRadius: 8 }}>
-          {warehouses.map(w => <option key={w.id} value={w.id}>{w.warehouse_name}</option>)}
-        </select>
-      </label>
+      <div style={{display:'grid',gap:8,maxWidth:560}}><strong>Manage warehouses</strong>{warehouses.map(w=><div key={w.id} style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:10,flexWrap:'wrap',padding:'9px 12px',border:'1px solid var(--drg-border,rgba(128,145,160,.25))',borderRadius:10}}><button type="button" onClick={()=>setWarehouseId(w.id)} style={{border:0,background:'transparent',color:'inherit',fontWeight:700,textAlign:'left'}}>{w.warehouse_name}{warehouseId===w.id?' · Selected':''}</button>{canManage&&<button type="button" disabled={saving} onClick={()=>void deleteWarehouse(w)} style={{border:'1px solid #b42318',color:'#b42318',background:'transparent',borderRadius:8,padding:'7px 11px',fontWeight:700}}>Delete warehouse</button>}</div>)}</div>
       {!warehouses.length && <p>No active warehouse exists for this shop. Ask the owner to add one in the database before receiving stock.</p>}
       {tab === 'receive' && <form onSubmit={receive} style={panel}>
         <h3 style={{ marginTop: 0 }}>New import / goods received</h3>
