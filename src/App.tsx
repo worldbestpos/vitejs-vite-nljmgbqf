@@ -190,7 +190,7 @@ useEffect(() => {
     localStorage.setItem('drg-font', font);
   }, [theme, accent, font]);
 
-  async function loadWorkspace(userId: string, selectedCompanyId?: string) {
+  async function loadWorkspace(userId: string, selectedCompanyId?: string, selectedBranchId?: string) {
     setError('');
     setLoadingWorkspace(true);
     setCurrentUserId(userId);
@@ -258,7 +258,9 @@ useEffect(() => {
         .eq('company_id', membership.company_id)
         .eq('is_active', true);
 
-      if (branchMembership?.branch_id) {
+      if (selectedBranchId && platformOwner) {
+        branchQuery = branchQuery.eq('id', selectedBranchId);
+      } else if (branchMembership?.branch_id) {
         branchQuery = branchQuery.eq('id', branchMembership.branch_id);
       } else {
         branchQuery = branchQuery.eq('is_head_office', true);
@@ -720,6 +722,7 @@ useEffect(() => {
               workspace={workspace}
               counts={counts}
               setPage={navigateToPage}
+              onSelectBranch={(branchId) => { void loadWorkspace(currentUserId, workspace.companyId, branchId); }}
             />
           ) : page === 'Products' || page === 'Categories' ? (
             <ProductManager
@@ -843,11 +846,33 @@ function Dashboard({
   workspace,
   counts,
   setPage,
+  onSelectBranch,
 }: {
   workspace: Workspace;
   counts: Counts;
   setPage: (page: string) => void;
+  onSelectBranch: (branchId: string) => void;
 }) {
+  const [locations, setLocations] = useState<Array<{id:string;name:string;kind:'shop'|'head'|'warehouse';units:number;products:number}>>([]);
+  const [locationsLoading, setLocationsLoading] = useState(true);
+  const [locationError, setLocationError] = useState('');
+  useEffect(() => {
+    let cancelled=false;
+    (async()=>{setLocationsLoading(true);setLocationError('');try{
+      const [{data:branchRows,error:branchError},{data:warehouseRows,error:warehouseError},{data:branchStock,error:branchStockError},{data:warehouseStock,error:warehouseStockError}] = await Promise.all([
+        supabase.from('branches').select('id,branch_name,is_head_office').eq('company_id',workspace.companyId).eq('is_active',true).order('is_head_office',{ascending:false}),
+        supabase.from('warehouses').select('id,warehouse_name,branch_id').eq('company_id',workspace.companyId).eq('is_active',true),
+        supabase.from('branch_inventory').select('branch_id,product_id,quantity_on_hand').eq('company_id',workspace.companyId),
+        supabase.from('warehouse_inventory').select('warehouse_id,product_id,quantity_on_hand').eq('company_id',workspace.companyId)
+      ]);
+      const failed=branchError||warehouseError||branchStockError||warehouseStockError;if(failed)throw failed;
+      const rows:Array<{id:string;name:string;kind:'shop'|'head'|'warehouse';units:number;products:number}> = [];
+      for(const b of branchRows||[]){const stock=(branchStock||[]).filter((x:any)=>x.branch_id===b.id);rows.push({id:b.id,name:b.branch_name,kind:b.is_head_office?'head':'shop',units:stock.reduce((n:number,x:any)=>n+Number(x.quantity_on_hand||0),0),products:new Set(stock.filter((x:any)=>Number(x.quantity_on_hand||0)>0).map((x:any)=>x.product_id)).size});}
+      for(const w of warehouseRows||[]){const stock=(warehouseStock||[]).filter((x:any)=>x.warehouse_id===w.id);rows.push({id:w.id,name:w.warehouse_name,kind:'warehouse',units:stock.reduce((n:number,x:any)=>n+Number(x.quantity_on_hand||0),0),products:new Set(stock.filter((x:any)=>Number(x.quantity_on_hand||0)>0).map((x:any)=>x.product_id)).size});}
+      if(!cancelled)setLocations(rows);
+    }catch(e){if(!cancelled)setLocationError(e instanceof Error?e.message:'Could not load shop stock.');}finally{if(!cancelled)setLocationsLoading(false);}})();return()=>{cancelled=true;};
+  },[workspace.companyId]);
+  const shopCount=locations.filter(x=>x.kind==='shop').length;const warehouseCount=locations.filter(x=>x.kind==='warehouse').length;const totalLocationUnits=locations.reduce((n,x)=>n+x.units,0);
   const tiles = [
     { label: 'Products in catalogue', value: counts.products, icon: '▣', tone: 'green', hint: 'Your product list' },
     { label: 'Recorded sales', value: counts.sales, icon: '↗', tone: 'mint', hint: 'Sales history' },
@@ -882,6 +907,20 @@ function Dashboard({
         {tiles.map((tile) => <article className={`lb-metric lb-${tile.tone}`} key={tile.label}>
           <div className="lb-metric-top"><span>{tile.label}</span><b>{tile.icon}</b></div>
           <strong>{tile.value.toLocaleString()}</strong><small>{tile.hint}</small>
+        </article>)}
+      </section>
+
+      <section className="lb-section-head lb-next-head">
+        <div><span className="lb-overline">YOUR LOCATIONS</span><h2>Shops & stock overview</h2><p>One business · {shopCount} shop(s) · {warehouseCount} warehouse(s)</p></div>
+        <span className="lb-setup-note">{totalLocationUnits.toLocaleString()} units across all locations</span>
+      </section>
+      {locationError && <div className="drg-error">{locationError}</div>}
+      <section className="lb-location-grid">
+        {locationsLoading ? <article className="lb-location-empty">Loading shop and warehouse stock…</article> : locations.length===0 ? <article className="lb-location-empty">No active shops or warehouses found.</article> : locations.map(location => <article className="lb-location-card" key={location.id}>
+          <div className="lb-location-top"><span className="lb-location-icon">{location.kind==='warehouse'?'🚚':location.kind==='head'?'⌂':'🏪'}</span><span className="lb-location-type">{location.kind==='warehouse'?'WAREHOUSE':location.kind==='head'?'HEAD OFFICE':'SHOP'}</span></div>
+          <h3>{location.name}</h3>
+          <div className="lb-location-stats"><div><strong>{location.units.toLocaleString()}</strong><small>Stock units</small></div><div><strong>{location.products.toLocaleString()}</strong><small>Products stocked</small></div></div>
+          {location.kind==='warehouse' ? <button onClick={()=>setPage('Warehouse & Imports')}>Manage warehouse & transfers ↗</button> : <button onClick={()=>onSelectBranch(location.id)}>Open this location ↗</button>}
         </article>)}
       </section>
 
