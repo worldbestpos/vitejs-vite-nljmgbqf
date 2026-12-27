@@ -39,7 +39,8 @@ export default function PlatformOwnerDashboard({userEmail,onOpenShop}:{userEmail
     const failed=branchError||warehouseError||branchStockError||warehouseStockError;if(failed)throw failed;
     const bs=(branchRows||[]) as Branch[],ws=(warehouseRows||[]) as Warehouse[];
     const cards:LocationCard[]=[];
-    for(const b of bs){const stock=(branchStock||[]).filter((x:any)=>x.branch_id===b.id);cards.push({id:b.id,branchId:b.id,name:b.branch_name,kind:'shop',units:stock.reduce((n:number,x:any)=>n+Number(x.quantity_on_hand||0),0),products:new Set(stock.filter((x:any)=>Number(x.quantity_on_hand||0)>0).map((x:any)=>x.product_id)).size,address:b.address});}
+    const warehouseBranchIds=new Set(ws.map(w=>w.branch_id));
+    for(const b of bs){if(warehouseBranchIds.has(b.id))continue;const stock=(branchStock||[]).filter((x:any)=>x.branch_id===b.id);cards.push({id:b.id,branchId:b.id,name:b.branch_name,kind:'shop',units:stock.reduce((n:number,x:any)=>n+Number(x.quantity_on_hand||0),0),products:new Set(stock.filter((x:any)=>Number(x.quantity_on_hand||0)>0).map((x:any)=>x.product_id)).size,address:b.address});}
     for(const w of ws){const stock=(warehouseStock||[]).filter((x:any)=>x.warehouse_id===w.id);cards.push({id:w.id,branchId:w.branch_id,name:w.warehouse_name,kind:'warehouse',units:stock.reduce((n:number,x:any)=>n+Number(x.quantity_on_hand||0),0),products:new Set(stock.filter((x:any)=>Number(x.quantity_on_hand||0)>0).map((x:any)=>x.product_id)).size,address:w.address});}
     if(!cancelled){setCompany(current);setBranches(bs);setLocations(cards);setStats(((summary||[]) as ShopStats[]).find(x=>x.company_id===current.id)||null);}
    }catch(e){if(!cancelled)setError(e instanceof Error?e.message:'Could not load the business overview.');}
