@@ -1628,3 +1628,12 @@
   .drg-page-back-button { width: 38px; padding: 0; }
   .drg-page-back-button span:last-child { display: none; }
 }
+
+/* Notification bell and device alert controls */
+.occ-notification-settings{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border-bottom:1px solid var(--border,#e5e7eb)}
+.occ-device-alert-button{border:1px solid var(--border,#d1d5db);border-radius:9px;background:var(--surface,#fff);color:var(--text,#172033);padding:8px 10px;font:inherit;font-size:12px;font-weight:650;cursor:pointer}
+.occ-device-alert-button:hover{border-color:var(--accent,#15945b);color:var(--accent,#15945b)}
+.occ-bell{position:relative;display:grid;place-items:center;width:42px;height:42px;border:1px solid var(--border,#dce5df);border-radius:13px;background:var(--surface,#fff);color:var(--text,#172033);font-size:20px;cursor:pointer}
+.occ-bell-wrap{position:relative;display:flex;align-items:center}
+.occ-bell-pop{z-index:1000;max-height:min(70vh,620px);overflow:auto}
+@media(max-width:640px){.occ-bell-pop{position:fixed!important;top:72px!important;left:12px!important;right:12px!important;width:auto!important;max-height:calc(100vh - 90px)}.occ-notification-settings{align-items:flex-start;flex-direction:column}}
