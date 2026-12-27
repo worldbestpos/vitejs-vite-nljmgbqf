@@ -1579,3 +1579,52 @@
 .lb-owner-note button{border:1px solid rgba(36,166,101,.3);border-radius:10px;padding:10px 13px;background:rgba(29,157,94,.1);color:#22a76b;font-size:10px;font-weight:850;cursor:pointer}
 @media(max-width:1100px){.lb-action-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:600px){.lb-action-grid{grid-template-columns:1fr;gap:10px}.lb-action-feature{grid-column:span 1}.lb-action-card{min-height:180px;padding:18px}.lb-owner-note{align-items:flex-start;flex-direction:column}}
+
+
+/* Reliable navigation and touch interaction */
+.drg-page-back-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  flex: 0 0 auto;
+  min-height: 40px;
+  padding: 0 13px;
+  border: 1px solid var(--drg-border);
+  border-radius: 11px;
+  background: var(--drg-surface-soft);
+  color: var(--drg-text);
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+.drg-page-back-button:hover {
+  border-color: var(--drg-accent);
+  background: color-mix(in srgb, var(--drg-accent) 10%, var(--drg-surface));
+}
+.drg-page-back-button:active { transform: translateY(1px); }
+.drg-page-back-button span:first-child { font-size: 17px; line-height: 1; }
+.drg-topbar-title > div:last-child { min-width: 0; }
+.drg-app button, .drg-app a, .drg-app input, .drg-app select, .drg-app textarea {
+  -webkit-tap-highlight-color: transparent;
+}
+.drg-app button:disabled {
+  opacity: .58;
+  cursor: not-allowed;
+  transform: none !important;
+}
+.drg-content { min-width: 0; position: relative; }
+.drg-main { min-width: 0; overflow-x: clip; }
+@media (max-width: 760px) {
+  .drg-page-back-button { min-height: 39px; padding: 0 10px; gap: 5px; font-size: 11px; }
+  .drg-topbar-title { gap: 6px; }
+  .drg-topbar-title > div:last-child { overflow: hidden; }
+  .drg-topbar h2 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .drg-content { padding-top: 15px; }
+}
+@media (max-width: 390px) {
+  .drg-page-back-button { width: 38px; padding: 0; }
+  .drg-page-back-button span:last-child { display: none; }
+}
