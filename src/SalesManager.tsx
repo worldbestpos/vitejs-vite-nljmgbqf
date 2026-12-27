@@ -10,6 +10,8 @@ type Props = {
   currency: string;
 };
 
+type ColorVariant = { id: string; color_name: string; color_hex: string; stock: number };
+
 type Product = {
   id: string;
   product_name: string;
@@ -20,6 +22,7 @@ type Product = {
   tax_rate: number;
   track_stock: boolean;
   stock: number;
+  colorVariants?: ColorVariant[];
 };
 
 type Customer = {
@@ -31,6 +34,9 @@ type Customer = {
 type CartItem = {
   product: Product;
   quantity: number;
+  colorOptionId?: string;
+  colorName?: string;
+  variantStock?: number;
 };
 
 type Sale = {
@@ -151,7 +157,7 @@ export default function SalesManager({ companyId, branchId, currency }: Props) {
     setError('');
 
     try {
-      const [productResult, stockResult, customerResult, salesResult] =
+      const [productResult, stockResult, customerResult, salesResult, colorOptionsResult, colorStockResult] =
         await Promise.all([
           supabase
             .from('products')
@@ -180,12 +186,17 @@ export default function SalesManager({ companyId, branchId, currency }: Props) {
             .eq('branch_id', branchId)
             .order('created_at', { ascending: false })
             .limit(100),
+
+          supabase.from('product_color_options').select('id,product_id,color_name,color_hex').eq('company_id', companyId),
+          supabase.from('product_color_inventory').select('color_option_id,quantity_on_hand').eq('company_id', companyId).eq('location_type', 'branch').eq('branch_id', branchId),
         ]);
 
       if (productResult.error) throw productResult.error;
       if (stockResult.error) throw stockResult.error;
       if (customerResult.error) throw customerResult.error;
       if (salesResult.error) throw salesResult.error;
+      if (colorOptionsResult.error) throw colorOptionsResult.error;
+      if (colorStockResult.error) throw colorStockResult.error;
 
       // Load the product costs for the sales displayed in history.
       const saleIds = (salesResult.data || []).map(
@@ -215,11 +226,19 @@ export default function SalesManager({ companyId, branchId, currency }: Props) {
         ])
       );
 
+      const colorStockMap = new Map((colorStockResult.data || []).map((row: any) => [row.color_option_id, Number(row.quantity_on_hand || 0)]));
+      const colorsByProduct = new Map<string, ColorVariant[]>();
+      for (const color of colorOptionsResult.data || []) {
+        const list = colorsByProduct.get(color.product_id) || [];
+        list.push({ id: color.id, color_name: color.color_name, color_hex: color.color_hex, stock: Number(colorStockMap.get(color.id) || 0) });
+        colorsByProduct.set(color.product_id, list);
+      }
       const catalogueProducts = (productResult.data || []).map((p: any) => ({
         ...p,
         selling_price: Number(p.selling_price || 0),
         tax_rate: Number(p.tax_rate || 0),
         stock: Number(stockMap.get(p.id) || 0),
+        colorVariants: colorsByProduct.get(p.id) || [],
       }));
       setProducts(catalogueProducts);
       setCustomers(customerResult.data || []);
@@ -392,74 +411,46 @@ export default function SalesManager({ companyId, branchId, currency }: Props) {
     };
   }, [sales, saleCostItems]);
 
-  function addToCart(product: Product) {
+  function addToCart(product: Product, variant?: ColorVariant) {
     setError('');
     setMessage('');
-
-    if (product.track_stock && product.stock <= 0) {
-      setError(
-        `${product.product_name} ${
-          tr('is out of stock.', 'को स्टक सकिएको छ।')
-        }`
-      );
+    if (product.colorVariants?.length && !variant) {
+      setError('Choose a colour before adding this SKU to the bill.');
       return;
     }
-
+    const available = variant ? variant.stock : product.stock;
+    if (product.track_stock && available <= 0) {
+      setError(`${product.product_name}${variant ? ' · ' + variant.color_name : ''} is out of stock.`);
+      return;
+    }
+    const key = product.id + ':' + (variant?.id || '');
     setCart(current => {
-      const existing = current.find(
-        item => item.product.id === product.id
-      );
-
+      const existing = current.find(item => item.product.id + ':' + (item.colorOptionId || '') === key);
       if (existing) {
-        if (
-          product.track_stock &&
-          existing.quantity + 1 > product.stock
-        ) {
-          setError(
-            `${tr('Only', 'जम्मा')} ${product.stock} ${
-              tr('units of', 'एकाइ मात्र उपलब्ध छन्:')
-            } ${product.product_name}.`
-          );
+        if (product.track_stock && existing.quantity + 1 > available) {
+          setError(`Only ${available} pieces of ${product.product_name}${variant ? ' · ' + variant.color_name : ''} are available.`);
           return current;
         }
-
-        return current.map(item =>
-          item.product.id === product.id
-            ? { ...item, quantity: item.quantity + 1 }
-            : item
-        );
+        return current.map(item => item.product.id + ':' + (item.colorOptionId || '') === key ? { ...item, quantity: item.quantity + 1 } : item);
       }
-
-      return [...current, { product, quantity: 1 }];
+      return [...current, { product, quantity: 1, colorOptionId: variant?.id, colorName: variant?.color_name, variantStock: variant?.stock }];
     });
   }
 
-  function changeQuantity(productId: string, quantity: number) {
+  function changeQuantity(itemKey: string, quantity: number) {
+    const [productId, colorOptionId] = itemKey.split(':');
     if (quantity <= 0) {
-      setCart(current =>
-        current.filter(item => item.product.id !== productId)
-      );
+      setCart(current => current.filter(item => !(item.product.id === productId && (item.colorOptionId || '') === (colorOptionId || ''))));
       return;
     }
-
-    const product = products.find(p => p.id === productId);
-
-    if (product?.track_stock && quantity > product.stock) {
-      setError(
-        `${tr('Available stock is only', 'उपलब्ध स्टक जम्मा')} ${product.stock}.`
-      );
+    const item = cart.find(x => x.product.id === productId && (x.colorOptionId || '') === (colorOptionId || ''));
+    const available = item?.colorOptionId ? item.variantStock ?? 0 : products.find(p => p.id === productId)?.stock ?? 0;
+    if (item?.product.track_stock && quantity > available) {
+      setError(`Available stock is only ${available}.`);
       return;
     }
-
     setError('');
-
-    setCart(current =>
-      current.map(item =>
-        item.product.id === productId
-          ? { ...item, quantity }
-          : item
-      )
-    );
+    setCart(current => current.map(x => x.product.id === productId && (x.colorOptionId || '') === (colorOptionId || '') ? { ...x, quantity } : x));
   }
 
   async function createCustomer(e: React.FormEvent) {
@@ -517,7 +508,7 @@ export default function SalesManager({ companyId, branchId, currency }: Props) {
     const localBill = 'LOCAL-' + transactionId.slice(0, 8).toUpperCase();
     const sale: PendingOfflineSale = {
       clientTransactionId: transactionId, companyId, branchId, customerId: customerId || null,
-      items: cart.map(item => ({ product_id: item.product.id, quantity: item.quantity })),
+      items: cart.map(item => ({ product_id: item.product.id, quantity: item.quantity, color_option_id: item.colorOptionId || null })),
       paidAmount: paid, paymentMethod, createdAt: new Date().toISOString(),
       billNumber: localBill, totalAmount: total,
     };
@@ -530,7 +521,7 @@ export default function SalesManager({ companyId, branchId, currency }: Props) {
           items: [...cart], date: sale.createdAt, pending_sync: true });
         setProducts(current => current.map(product => {
           const sold = sale.items.find(item => item.product_id === product.id)?.quantity || 0;
-          return sold ? { ...product, stock: Math.max(0, product.stock - sold) } : product;
+          return sold ? { ...product, stock: Math.max(0, product.stock - sold), colorVariants: (product.colorVariants || []).map(v => { const qty = cart.filter(i => i.product.id === product.id && i.colorOptionId === v.id).reduce((sum, i) => sum + i.quantity, 0); return { ...v, stock: Math.max(0, v.stock - qty) }; }) } : product;
         }));
         setCart([]); setCustomerId(''); setPaidAmount(''); setPaymentMethod('cash'); setSearch(''); setPendingSerialSale(null);
         setMessage(tr('Sale saved on this device. It will sync automatically when internet returns. LOCAL bill number is temporary.', 'बिक्री यस उपकरणमा सुरक्षित भयो। इन्टरनेट आएपछि स्वतः सिंक हुनेछ। LOCAL बिल नम्बर अस्थायी हो।'));
@@ -546,7 +537,7 @@ export default function SalesManager({ companyId, branchId, currency }: Props) {
       setLastBill({ ...data, customer_name: customers.find(c => c.id === customerId)?.full_name || tr('Walk-in Customer', 'साधारण ग्राहक'), items: [...cart], date: new Date().toISOString() });
       const {data:autoAssigned}=await supabase.from('bag_units').select('product_id').eq('company_id',companyId).eq('sale_id',data.sale_id).eq('status','sold');
       const autoCounts:Record<string,number>={}; for(const unit of autoAssigned||[]) autoCounts[unit.product_id]=(autoCounts[unit.product_id]||0)+1;
-      setPendingSerialSale({id:data.sale_id,bill_number:data.bill_number,items:cart.map(item=>({product_id:item.product.id,product_name:item.product.product_name,quantity:item.quantity}))});
+      setPendingSerialSale({id:data.sale_id,bill_number:data.bill_number,items:Array.from(cart.reduce((map,item)=>{const current=map.get(item.product.id)||{product_id:item.product.id,product_name:item.product.product_name,quantity:0};current.quantity+=item.quantity;map.set(item.product.id,current);return map;},new Map<string,{product_id:string;product_name:string;quantity:number}>()).values())});
       setSerialAssigned(autoCounts); setSerialScan('');
       setCart([]); setCustomerId(''); setPaidAmount(''); setPaymentMethod('cash'); setSearch('');
       setMessage(`${tr('Sale completed. Bill number:', 'बिक्री पूरा भयो। बिल नम्बर:')} ${data.bill_number}`);
@@ -650,8 +641,8 @@ export default function SalesManager({ companyId, branchId, currency }: Props) {
 
     const rows = items.map((item: any) => {
       const name =
-        item.product?.product_name ||
-        item.product_name_snapshot ||
+        (item.product?.product_name ? item.product.product_name + (item.colorName ? ' · ' + item.colorName : '') : null) ||
+        (item.product_name_snapshot ? item.product_name_snapshot + (item.color_name_snapshot ? ' · ' + item.color_name_snapshot : '') : null) ||
         tr('Product', 'उत्पादन');
 
       const price =
@@ -951,21 +942,24 @@ export default function SalesManager({ companyId, branchId, currency }: Props) {
                       {money(product.selling_price)}
                     </b>
 
-                    <span style={styles.muted}>
-                      {product.track_stock
-                        ? `${tr('Stock:', 'स्टक:')} ${product.stock}`
-                        : tr('Stock not tracked', 'स्टक ट्र्याक गरिएको छैन')}
-                    </span>
-
-                    <button
-                      style={styles.secondaryButton}
-                      onClick={() => addToCart(product)}
-                      disabled={product.track_stock && product.stock <= 0}
-                    >
-                      {product.track_stock && product.stock <= 0
-                        ? tr('Out of stock', 'स्टक सकियो')
-                        : tr('Add to bill', 'बिलमा थप्नुहोस्')}
-                    </button>
+                    {product.colorVariants?.length ? (
+                      <div style={{ display: 'grid', gap: 7 }}>
+                        <small style={styles.muted}>Colours and remaining stock</small>
+                        {product.colorVariants.map(variant => (
+                          <button key={variant.id} style={{ ...styles.secondaryButton, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, opacity: variant.stock <= 0 ? .55 : 1 }} onClick={() => addToCart(product, variant)} disabled={variant.stock <= 0}>
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}><i style={{ width: 13, height: 13, borderRadius: '50%', background: variant.color_hex, border: '1px solid #aab3bf' }} />{variant.color_name}</span>
+                            <b>{variant.stock} pcs</b>
+                          </button>
+                        ))}
+                      </div>
+                    ) : (
+                      <>
+                        <span style={styles.muted}>{product.track_stock ? `${tr('Stock:', 'स्टक:')} ${product.stock}` : tr('Stock not tracked', 'स्टक ट्र्याक गरिएको छैन')}</span>
+                        <button style={styles.secondaryButton} onClick={() => addToCart(product)} disabled={product.track_stock && product.stock <= 0}>
+                          {product.track_stock && product.stock <= 0 ? tr('Out of stock', 'स्टक सकियो') : tr('Add to bill', 'बिलमा थप्नुहोस्')}
+                        </button>
+                      </>
+                    )}
                   </div>
                 ))}
 
@@ -996,9 +990,9 @@ export default function SalesManager({ companyId, branchId, currency }: Props) {
 
                   <tbody>
                     {cart.map(item => (
-                      <tr key={item.product.id}>
+                      <tr key={item.product.id + ':' + (item.colorOptionId || '')}>
                         <td style={styles.td}>
-                          <b>{item.product.product_name}</b>
+                          <b>{item.product.product_name}{item.colorName ? ' · ' + item.colorName : ''}</b>
                         </td>
 
                         <td style={styles.td}>
@@ -1009,7 +1003,7 @@ export default function SalesManager({ companyId, branchId, currency }: Props) {
                             value={item.quantity}
                             style={{ ...styles.input, width: 70, padding: 7 }}
                             onChange={e =>
-                              changeQuantity(item.product.id, Number(e.target.value))
+                              changeQuantity(item.product.id + ':' + (item.colorOptionId || ''), Number(e.target.value))
                             }
                           />
                         </td>
@@ -1025,7 +1019,7 @@ export default function SalesManager({ companyId, branchId, currency }: Props) {
                         <td style={styles.td}>
                           <button
                             style={styles.secondaryButton}
-                            onClick={() => changeQuantity(item.product.id, 0)}
+                            onClick={() => changeQuantity(item.product.id + ':' + (item.colorOptionId || ''), 0)}
                           >
                             {tr('Remove', 'हटाउनुहोस्')}
                           </button>
