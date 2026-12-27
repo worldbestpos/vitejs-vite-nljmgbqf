@@ -674,7 +674,7 @@ useEffect(() => {
           </div>
 
           <div className="drg-topbar-right">
-          {workspace.role === 'owner' && <OwnerNotificationBell companyId={workspace.companyId} ownerId={currentUserId} />}
+          {workspace.role === 'owner' && <OwnerNotificationBell companyId={workspace.companyId} ownerId={currentUserId} initialTab={page === 'Owner Control Center' ? 'personal' : 'overview'} />}
           {workspace.role !== 'owner' && <StaffNotificationBell companyId={workspace.companyId} staffId={currentUserId} />}
           <select
   className="drg-layout-select"
