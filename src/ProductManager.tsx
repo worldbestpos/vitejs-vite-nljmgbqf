@@ -350,21 +350,25 @@ export default function ProductManager({
   }
 
   async function toggleProduct(p: Product) {
-    if (!window.confirm('Delete ' + p.product_name + '? It will be removed from active product lists. You can permanently delete it from Deleted Items if it has no linked history.')) return;
-    const { error } = await supabase
-      .from('products')
-      .update({ is_active: false })
-      .eq('id', p.id)
-      .eq('company_id', companyId);
-
+    if (!window.confirm('Permanently delete "' + p.product_name + '"? This cannot be undone. Products with sales, purchase, barcode, receipt or stock history will be protected and cannot be deleted.')) return;
+    setBusy(true);
+    setError('');
+    setMessage('');
+    const { data, error } = await supabase.rpc('pos_owner_permanently_delete_product', {
+      p_company_id: companyId,
+      p_product_id: p.id,
+    });
+    setBusy(false);
     if (error) {
-      setError(error.message);
-    } else {
-      setMessage(
-        tr('Product deleted. It is now in Deleted Items.', 'सामान हटाइयो। अब हटाइएका वस्तुमा छ।')
-      );
-      await loadData();
+      setError('Product was not deleted: ' + error.message);
+      return;
     }
+    setMessage('Product permanently deleted: ' + (data?.product_name || p.product_name));
+    if (editingId === p.id) {
+      setEditingId(null);
+      setShowForm(false);
+    }
+    await loadData();
   }
 
 
@@ -494,10 +498,22 @@ export default function ProductManager({
   }
 
   async function deleteCategory(c: Category) {
-    if (!window.confirm('Permanently delete category "' + c.name + '"? This removes the category record; it does not delete products.')) return;
+    if (!window.confirm('Permanently delete category "' + c.name + '"? Products will be kept and changed to Uncategorized.')) return;
     setBusy(true);
     setError('');
     setMessage('');
+    // Keep every product, but remove its optional category reference first.
+    // The database FK is ON DELETE RESTRICT, so deleting the category alone fails.
+    const { error: detachError } = await supabase
+      .from('products')
+      .update({ category_id: null })
+      .eq('company_id', companyId)
+      .eq('category_id', c.id);
+    if (detachError) {
+      setBusy(false);
+      setError('Could not detach products from this category: ' + detachError.message);
+      return;
+    }
     const { error } = await supabase
       .from('product_categories')
       .delete()
@@ -505,7 +521,7 @@ export default function ProductManager({
       .eq('company_id', companyId);
     setBusy(false);
     if (error) {
-      setError('Could not permanently delete this category: ' + error.message);
+      setError('Products were kept, but the category could not be deleted: ' + error.message);
       return;
     }
     setMessage(tr('Category permanently deleted.', 'श्रेणी स्थायी रूपमा हटाइयो।'));
@@ -952,7 +968,7 @@ export default function ProductManager({
                           color: p.is_active ? '#267342' : '#a15b28',
                         }}
                       >
-                        {tr('Active', 'सक्रिय')}
+                        {c.is_active ? tr('Active', 'सक्रिय') : tr('Inactive', 'निष्क्रिय')}
                       </span>
                     </td>
 
