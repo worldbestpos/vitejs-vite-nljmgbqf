@@ -493,23 +493,23 @@ export default function ProductManager({
     }
   }
 
-  async function toggleCategory(c: Category) {
+  async function deleteCategory(c: Category) {
+    if (!window.confirm('Permanently delete category "' + c.name + '"? This removes the category record; it does not delete products.')) return;
+    setBusy(true);
+    setError('');
+    setMessage('');
     const { error } = await supabase
       .from('product_categories')
-      .update({ is_active: !c.is_active })
+      .delete()
       .eq('id', c.id)
       .eq('company_id', companyId);
-
+    setBusy(false);
     if (error) {
-      setError(error.message);
-    } else {
-      setMessage(
-        c.is_active
-          ? tr('Category deleted.', 'श्रेणी हटाइयो।')
-          : tr('Category restored.', 'श्रेणी फिर्ता ल्याइयो।')
-      );
-      await loadData();
+      setError('Could not permanently delete this category: ' + error.message);
+      return;
     }
+    setMessage(tr('Category permanently deleted.', 'श्रेणी स्थायी रूपमा हटाइयो।'));
+    await loadData();
   }
 
   const filteredProducts = products.filter((p) => {
@@ -1092,9 +1092,7 @@ export default function ProductManager({
                     </td>
 
                     <td style={{ padding: 14 }}>
-                      {c.is_active
-                        ? tr('Active', 'सक्रिय')
-                        : tr('Archived', 'अभिलेखमा')}
+                      {tr('Active', 'सक्रिय')}
                     </td>
 
                     <td style={{ padding: 14, whiteSpace: 'nowrap' }}>
@@ -1115,11 +1113,10 @@ export default function ProductManager({
                           background: '#fff1e8',
                           color: '#9a4d20',
                         }}
-                        onClick={() => toggleCategory(c)}
+                        disabled={busy}
+                        onClick={() => void deleteCategory(c)}
                       >
-                        {c.is_active
-                          ? tr('Delete', 'हटाउनुहोस्')
-                          : tr('Restore', 'पुनः सक्रिय गर्नुहोस्')}
+                        {tr('Delete permanently', 'स्थायी रूपमा हटाउनुहोस्')}
                       </button>
                     </td>
                   </tr>
