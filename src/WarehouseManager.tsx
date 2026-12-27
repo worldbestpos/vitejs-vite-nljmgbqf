@@ -7,6 +7,7 @@ type Warehouse = { id: string; warehouse_name: string; branch_id: string };
 type Branch = { id: string; branch_name: string };
 type Stock = { id: string; warehouse_id: string; product_id: string; quantity_on_hand: number; quantity_reserved: number; average_cost: number };
 type ProductColor = { id: string; product_id: string; color_name: string; color_hex: string };
+type TransferRow = {id:string;product_id:string;movement_type:string;quantity_delta:number;unit_cost:number;notes:string|null;created_at:string;location:string};
 type Receipt = { id: string; product_id: string; warehouse_id: string; supplier_name: string | null; origin_country: string; invoice_reference: string | null; quantity: number; total_landed_cost: number; landed_unit_cost: number; purchase_currency:string; exchange_rate:number; goods_cost_foreign:number; received_at: string };
 
 type Props = { companyId: string; branchId: string; currency: string; canManage?: boolean };
@@ -33,6 +34,7 @@ export default function WarehouseManager({ companyId, branchId, currency, canMan
   const [productColors, setProductColors] = useState<ProductColor[]>([]);
   const [transferColorId, setTransferColorId] = useState('');
   const [receipts, setReceipts] = useState<Receipt[]>([]);
+  const [transfers, setTransfers] = useState<TransferRow[]>([]);
   const [warehouseId, setWarehouseId] = useState('');
   const [productId, setProductId] = useState('');
   const [quantity, setQuantity] = useState('1');
@@ -68,15 +70,17 @@ export default function WarehouseManager({ companyId, branchId, currency, canMan
 
   async function load() {
     setLoading(true); setError('');
-    const [p, w, b, s, r, colors] = await Promise.all([
+    const [p, w, b, s, r, colors, warehouseMoves, shopMoves] = await Promise.all([
       supabase.from('products').select('id,product_name,sku,barcode,purchase_price').eq('company_id', companyId).eq('is_active', true).order('product_name'),
       supabase.from('warehouses').select('id,warehouse_name,branch_id').eq('company_id', companyId).eq('is_active', true).order('warehouse_name'),
       supabase.from('branches').select('id,branch_name').eq('company_id', companyId).eq('is_active', true).order('branch_name'),
       supabase.from('warehouse_inventory').select('id,warehouse_id,product_id,quantity_on_hand,quantity_reserved,average_cost').eq('company_id', companyId),
       supabase.from('warehouse_receipts').select('id,product_id,warehouse_id,supplier_name,origin_country,invoice_reference,quantity,total_landed_cost,landed_unit_cost,purchase_currency,exchange_rate,goods_cost_foreign,received_at').eq('company_id', companyId).order('received_at', { ascending: false }).limit(100),
       supabase.from('product_color_options').select('id,product_id,color_name,color_hex').eq('company_id',companyId),
+      supabase.from('warehouse_inventory_movements').select('id,warehouse_id,product_id,movement_type,quantity_delta,unit_cost,notes,created_at').eq('company_id',companyId).order('created_at',{ascending:false}).limit(200),
+      supabase.from('stock_movements').select('id,branch_id,product_id,movement_type,quantity_delta,unit_cost,notes,created_at').eq('company_id',companyId).in('movement_type',['transfer_in','transfer_out']).order('created_at',{ascending:false}).limit(200),
     ]);
-    const failed = [p,w,b,s,r,colors].find(x => x.error);
+    const failed = [p,w,b,s,r,colors,warehouseMoves,shopMoves].find(x => x.error);
     if (failed?.error) setError(failed.error.message);
     setProducts((p.data || []) as Product[]);
     setWarehouses((w.data || []) as Warehouse[]);
@@ -88,6 +92,13 @@ export default function WarehouseManager({ companyId, branchId, currency, canMan
     setStock((s.data || []) as Stock[]);
     setProductColors((colors.data || []) as ProductColor[]);
     setReceipts((r.data || []) as Receipt[]);
+    const warehouseNames=new Map((w.data||[]).map((x:any)=>[x.id,x.warehouse_name]));
+    const branchNames=new Map((b.data||[]).map((x:any)=>[x.id,x.branch_name]));
+    const transferRows:TransferRow[]=[
+      ...(warehouseMoves.data||[]).filter((x:any)=>String(x.movement_type||'').startsWith('transfer_')).map((x:any)=>({...x,location:'Warehouse: '+(warehouseNames.get(x.warehouse_id)||'Unknown')})),
+      ...(shopMoves.data||[]).map((x:any)=>({...x,location:'Shop: '+(branchNames.get(x.branch_id)||'Unknown')}))
+    ].sort((a:any,b:any)=>new Date(b.created_at).getTime()-new Date(a.created_at).getTime());
+    setTransfers(transferRows);
     setWarehouseId(current => current || w.data?.[0]?.id || '');
     setLoading(false);
   }
@@ -234,7 +245,7 @@ export default function WarehouseManager({ companyId, branchId, currency, canMan
     {notice && <div role="status" style={{ padding: 12, borderRadius: 10, background: '#123d2a', color: '#c8ffe0' }}>{notice}</div>}
     {loading ? <p>Loading warehouse…</p> : <>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-        {(['receive','batch','transfer','stock','history'] as const).map(v => <button key={v} onClick={() => setTab(v)} style={{ padding: '10px 14px', borderRadius: 9, border: '1px solid #25865a', background: tab === v ? '#147a4c' : 'transparent', color: 'inherit', fontWeight: 700 }}>{({receive:'Receive one product',batch:'Bulk shipment import',transfer:'Send to shop',stock:'Warehouse stock',history:'Import history'} as const)[v]}</button>)}
+        {(['receive','batch','transfer','stock','history'] as const).map(v => <button key={v} onClick={() => setTab(v)} style={{ padding: '10px 14px', borderRadius: 9, border: '1px solid #25865a', background: tab === v ? '#147a4c' : 'transparent', color: 'inherit', fontWeight: 700 }}>{({receive:'Receive one product',batch:'Bulk shipment import',transfer:'Send to shop',stock:'Warehouse stock',history:'Import & transfer history'} as const)[v]}</button>)}
       </div>
       <div style={{display:'grid',gap:8,maxWidth:560}}><strong>Manage warehouses</strong>{warehouses.map(w=><div key={w.id} style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:10,flexWrap:'wrap',padding:'9px 12px',border:'1px solid var(--drg-border,rgba(128,145,160,.25))',borderRadius:10}}><button type="button" onClick={()=>setWarehouseId(w.id)} style={{border:0,background:'transparent',color:'inherit',fontWeight:700,textAlign:'left'}}>{w.warehouse_name}{warehouseId===w.id?' · Selected':''}</button>{canManage&&<button type="button" disabled={saving} onClick={()=>void deleteWarehouse(w)} style={{border:'1px solid #b42318',color:'#b42318',background:'transparent',borderRadius:8,padding:'7px 11px',fontWeight:700}}>Delete warehouse</button>}</div>)}</div>
       {!warehouses.length && <p>No active warehouse exists for this shop. Ask the owner to add one in the database before receiving stock.</p>}
@@ -301,7 +312,10 @@ export default function WarehouseManager({ companyId, branchId, currency, canMan
         <button disabled={saving || !warehouses.length || (transferMode !== 'warehouse-to-shop' && (!sourceBranch || (transferMode === 'shop-to-shop' && (!destination || destination === sourceBranch))))} style={primary}>{saving ? 'Transferring…' : 'Confirm stock transfer'}</button>
       </form>}
       {tab === 'stock' && <div style={panel}><h3 style={{marginTop:0}}>Current warehouse stock</h3>{stock.filter(s => s.warehouse_id === warehouseId).length ? <div style={{overflowX:'auto'}}><table style={{width:'100%',borderCollapse:'collapse'}}><thead><tr><th style={th}>Product</th><th style={th}>On hand</th><th style={th}>Reserved</th><th style={th}>Available</th><th style={th}>Average landed cost</th><th style={th}>Stock value</th></tr></thead><tbody>{stock.filter(s => s.warehouse_id === warehouseId).map(s => <tr key={s.id}><td style={td}>{productName(s.product_id)}</td><td style={td}>{Number(s.quantity_on_hand).toLocaleString()}</td><td style={td}>{Number(s.quantity_reserved).toLocaleString()}</td><td style={td}>{(Number(s.quantity_on_hand)-Number(s.quantity_reserved)).toLocaleString()}</td><td style={td}>{money(Number(s.average_cost))}</td><td style={td}>{money(Number(s.quantity_on_hand)*Number(s.average_cost))}</td></tr>)}</tbody></table></div> : <p>No stock received in this warehouse yet.</p>}</div>}
-      {tab === 'history' && <div style={panel}><h3 style={{marginTop:0}}>Recent import receipts</h3>{receipts.length ? <div style={{overflowX:'auto'}}><table style={{width:'100%',borderCollapse:'collapse'}}><thead><tr><th style={th}>Date</th><th style={th}>Product</th><th style={th}>Supplier</th><th style={th}>Qty</th><th style={th}>Goods purchase</th><th style={th}>Exchange rate</th><th style={th}>Landed total ({currency})</th><th style={th}>Per unit</th></tr></thead><tbody>{receipts.map(r => <tr key={r.id}><td style={td}>{new Date(r.received_at).toLocaleDateString()}</td><td style={td}>{productName(r.product_id)}</td><td style={td}>{r.supplier_name || '—'}</td><td style={td}>{Number(r.quantity).toLocaleString()}</td><td style={td}>{r.purchase_currency} {Number(r.goods_cost_foreign).toLocaleString()}</td><td style={td}>{Number(r.exchange_rate).toLocaleString()}</td><td style={td}>{money(Number(r.total_landed_cost))}</td><td style={td}>{money(Number(r.landed_unit_cost))}</td></tr>)}</tbody></table></div> : <p>No import receipts recorded yet.</p>}</div>}
+{tab === 'history' && <div style={{display:'grid',gap:18}}>
+        <div style={panel}><h3 style={{marginTop:0}}>Recent import receipts</h3>{receipts.length ? <div style={{overflowX:'auto'}}><table style={{width:'100%',borderCollapse:'collapse'}}><thead><tr><th style={th}>Date</th><th style={th}>Product</th><th style={th}>Supplier</th><th style={th}>Qty</th><th style={th}>Goods purchase</th><th style={th}>Exchange rate</th><th style={th}>Landed total ({currency})</th><th style={th}>Per unit</th></tr></thead><tbody>{receipts.map(r => <tr key={r.id}><td style={td}>{new Date(r.received_at).toLocaleDateString()}</td><td style={td}>{productName(r.product_id)}</td><td style={td}>{r.supplier_name || '—'}</td><td style={td}>{Number(r.quantity).toLocaleString()}</td><td style={td}>{r.purchase_currency} {Number(r.goods_cost_foreign).toLocaleString()}</td><td style={td}>{Number(r.exchange_rate).toLocaleString()}</td><td style={td}>{money(Number(r.total_landed_cost))}</td><td style={td}>{money(Number(r.landed_unit_cost))}</td></tr>)}</tbody></table></div> : <p>No import receipts recorded yet.</p>}</div>
+        <div style={panel}><h3 style={{marginTop:0}}>Location transfer history</h3><p style={{opacity:.7,fontSize:12}}>Warehouse and shop sides of each stock transfer are recorded against the correct location.</p>{transfers.length ? <div style={{overflowX:'auto'}}><table style={{width:'100%',borderCollapse:'collapse'}}><thead><tr><th style={th}>Date</th><th style={th}>Product</th><th style={th}>Location</th><th style={th}>Movement</th><th style={th}>Quantity</th><th style={th}>Unit cost</th><th style={th}>Details</th></tr></thead><tbody>{transfers.map(m=><tr key={m.id}><td style={td}>{new Date(m.created_at).toLocaleString()}</td><td style={td}>{productName(m.product_id)}</td><td style={td}>{m.location}</td><td style={td}>{m.movement_type.replaceAll('_',' ')}</td><td style={td}>{Number(m.quantity_delta)>0?'+':''}{Number(m.quantity_delta).toLocaleString()}</td><td style={td}>{money(Number(m.unit_cost||0))}</td><td style={td}>{m.notes||'—'}</td></tr>)}</tbody></table></div>:<p>No location transfers recorded yet.</p>}</div>
+      </div>}
     </>}
   </div>;
 }
