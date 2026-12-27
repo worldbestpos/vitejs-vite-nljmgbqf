@@ -16,7 +16,6 @@ import SalesManager from './SalesManager';
 import WholesaleOrders from './WholesaleOrders';
 import PlatformOwnerDashboard from './PlatformOwnerDashboard';
 import ShopProfileSettings from './ShopProfileSettings';
-import OwnerDeleteCenter from './OwnerDeleteCenter';
 import ShopStaffManager from './ShopStaffManager';
 import StaffEarningsManager, { StaffNotificationBell } from './StaffEarningsManager';
 import StaffAttendanceManager from './StaffAttendanceManager';
@@ -54,7 +53,6 @@ type TranslationKey = Parameters<
 const menu = [
   { name: 'Dashboard', icon: '⌂', group: 'OVERVIEW' },
   { name: 'Owner Control Center', icon: '✦', group: 'OVERVIEW' },
-  { name: 'Deleted Items', icon: '🗑', group: 'SYSTEM' },
   { name: 'Products', icon: '▣', group: 'MANAGEMENT' },
   { name: 'Categories', icon: '▦', group: 'MANAGEMENT' },
   { name: 'Inventory', icon: '▤', group: 'MANAGEMENT' },
@@ -96,7 +94,7 @@ const groupTranslationKeys: Record<string, TranslationKey> = {
 };
 
 function canAccessMenuItem(name: string, role: string, permissions: string[]) {
-  if (name === 'Owner Control Center' || name === 'Deleted Items') return role === 'owner';
+  if (name === 'Owner Control Center') return role === 'owner';
   if (role === 'owner' || name === 'Dashboard') return true;
   const required: Record<string, string[]> = {
     Products: ['products.manage'], Categories: ['products.manage'],
@@ -197,8 +195,7 @@ useEffect(() => {
 
     try {
       const { data: ownerFlag, error: ownerCheckError } = await supabase.rpc('is_platform_owner');
-      if (ownerCheckError) throw ownerCheckError;
-      const platformOwner = ownerFlag === true;
+      if (ownerCheckError) throw ownerCheckError;      const platformOwner = ownerFlag === true;
       setIsPlatformOwner(platformOwner);
       if (platformOwner && selectedCompanyId) {
         try { localStorage.setItem('ladybug-selected-company:' + userId, selectedCompanyId); } catch { /* ignore */ }
@@ -258,7 +255,7 @@ useEffect(() => {
         .eq('company_id', membership.company_id)
         .eq('is_active', true);
 
-      if (selectedBranchId && platformOwner) {
+      if (selectedBranchId && (platformOwner || membership.role === 'owner')) {
         branchQuery = branchQuery.eq('id', selectedBranchId);
       } else if (branchMembership?.branch_id) {
         branchQuery = branchQuery.eq('id', branchMembership.branch_id);
@@ -398,7 +395,6 @@ useEffect(() => {
 
     setLoading(true);
     setError('');
-
     const { data, error } = await supabase.auth.signInWithPassword({
       email,
       password,
@@ -597,8 +593,7 @@ useEffect(() => {
                          ? 'Quotes'
                          : item.name === 'Sales Orders'
                            ? 'Sales Orders'
-                           : item.name === 'Owner Control Center'
-                             ? 'Owner Control Center'
+                           : item.name === 'Owner Control Center'                             ? 'Owner Control Center'
                              : item.name === 'Bag Barcodes'
                                ? 'Bag Barcodes'
                                : t(item.name.toLowerCase() as TranslationKey)}
@@ -713,9 +708,7 @@ useEffect(() => {
         </header>
 
         <section className="drg-content">
-          {page === 'Deleted Items' && workspace.role === 'owner' ? (
-            <OwnerDeleteCenter companyId={workspace.companyId} />
-          ) : page === 'Owner Control Center' && workspace.role === 'owner' && workspace.companyName === 'LADYBUG Bags Store' ? (
+          {page === 'Owner Control Center' && workspace.role === 'owner' && workspace.companyName === 'LADYBUG Bags Store' ? (
             <OwnerControlCenter companyId={workspace.companyId} currency={workspace.currency} ownerId={currentUserId} initialTab={page === 'Owner Control Center' ? 'personal' : 'overview'} />
           ) : page === 'Dashboard' ? (
             <Dashboard
@@ -797,8 +790,7 @@ useEffect(() => {
                 currency={workspace.currency}
               />
           ) : page === 'Staff & Permissions' ? (
-            <ShopStaffManager companyId={workspace.companyId} />
-          ) : page === 'Staff Earnings' ? (
+            <ShopStaffManager companyId={workspace.companyId} />          ) : page === 'Staff Earnings' ? (
             <StaffEarningsManager companyId={workspace.companyId} currency={workspace.currency} role={workspace.role} canManage={workspace.permissions.includes("staff.finance.manage")} />
           ) : page === 'Attendance' ? (
             <StaffAttendanceManager companyId={workspace.companyId} branchId={workspace.branchId} branchName={workspace.branchName} canManage={workspace.role === 'owner' || workspace.permissions.includes('attendance.view') || workspace.permissions.includes('attendance.manage')} />
@@ -853,7 +845,7 @@ function Dashboard({
   setPage: (page: string) => void;
   onSelectBranch: (branchId: string) => void;
 }) {
-  const [locations, setLocations] = useState<Array<{id:string;name:string;kind:'shop'|'head'|'warehouse';units:number;products:number}>>([]);
+  const [locations, setLocations] = useState<Array<{id:string;branchId:string;name:string;kind:'shop'|'warehouse';units:number;products:number}>>([]);
   const [locationsLoading, setLocationsLoading] = useState(true);
   const [locationError, setLocationError] = useState('');
   useEffect(() => {
@@ -867,8 +859,9 @@ function Dashboard({
       ]);
       const failed=branchError||warehouseError||branchStockError||warehouseStockError;if(failed)throw failed;
       const rows:Array<{id:string;name:string;kind:'shop'|'head'|'warehouse';units:number;products:number}> = [];
-      for(const b of branchRows||[]){const stock=(branchStock||[]).filter((x:any)=>x.branch_id===b.id);rows.push({id:b.id,name:b.branch_name,kind:b.is_head_office?'head':'shop',units:stock.reduce((n:number,x:any)=>n+Number(x.quantity_on_hand||0),0),products:new Set(stock.filter((x:any)=>Number(x.quantity_on_hand||0)>0).map((x:any)=>x.product_id)).size});}
-      for(const w of warehouseRows||[]){const stock=(warehouseStock||[]).filter((x:any)=>x.warehouse_id===w.id);rows.push({id:w.id,name:w.warehouse_name,kind:'warehouse',units:stock.reduce((n:number,x:any)=>n+Number(x.quantity_on_hand||0),0),products:new Set(stock.filter((x:any)=>Number(x.quantity_on_hand||0)>0).map((x:any)=>x.product_id)).size});}
+      const warehouseBranchIds=new Set((warehouseRows||[]).map((w:any)=>w.branch_id));
+      for(const b of branchRows||[]){if(warehouseBranchIds.has(b.id))continue;const stock=(branchStock||[]).filter((x:any)=>x.branch_id===b.id);rows.push({id:b.id,branchId:b.id,name:b.branch_name,kind:'shop',units:stock.reduce((n:number,x:any)=>n+Number(x.quantity_on_hand||0),0),products:new Set(stock.filter((x:any)=>Number(x.quantity_on_hand||0)>0).map((x:any)=>x.product_id)).size});}
+      for(const w of warehouseRows||[]){const stock=(warehouseStock||[]).filter((x:any)=>x.warehouse_id===w.id);rows.push({id:w.id,branchId:w.branch_id,name:w.warehouse_name,kind:'warehouse',units:stock.reduce((n:number,x:any)=>n+Number(x.quantity_on_hand||0),0),products:new Set(stock.filter((x:any)=>Number(x.quantity_on_hand||0)>0).map((x:any)=>x.product_id)).size});}
       if(!cancelled)setLocations(rows);
     }catch(e){if(!cancelled)setLocationError(e instanceof Error?e.message:'Could not load shop stock.');}finally{if(!cancelled)setLocationsLoading(false);}})();return()=>{cancelled=true;};
   },[workspace.companyId]);
@@ -888,7 +881,6 @@ function Dashboard({
           <p>Welcome to your new LADYBUG Bags Store dashboard. This is the central place to build and manage your business.</p>
           <div className="lb-hero-actions">
             <button onClick={() => setPage('Shop Profile')}>Set up business profile <span>↗</span></button>
-            <button className="lb-quiet-action" onClick={() => setPage('Deleted Items')}>View deleted items</button>
           </div>
         </div>
         <div className="lb-hero-mark" aria-hidden="true">
@@ -920,7 +912,7 @@ function Dashboard({
           <div className="lb-location-top"><span className="lb-location-icon">{location.kind==='warehouse'?'🚚':location.kind==='head'?'⌂':'🏪'}</span><span className="lb-location-type">{location.kind==='warehouse'?'WAREHOUSE':location.kind==='head'?'HEAD OFFICE':'SHOP'}</span></div>
           <h3>{location.name}</h3>
           <div className="lb-location-stats"><div><strong>{location.units.toLocaleString()}</strong><small>Stock units</small></div><div><strong>{location.products.toLocaleString()}</strong><small>Products stocked</small></div></div>
-          {location.kind==='warehouse' ? <button onClick={()=>setPage('Warehouse & Imports')}>Manage warehouse & transfers ↗</button> : <button onClick={()=>onSelectBranch(location.id)}>Open this location ↗</button>}
+          {location.kind==='warehouse' ? <button onClick={()=>{onSelectBranch(location.branchId);setPage('Warehouse & Imports');}}>Manage warehouse & transfers ↗</button> : <button onClick={()=>onSelectBranch(location.branchId)}>Open this shop ↗</button>}
         </article>)}
       </section>
 
@@ -997,8 +989,7 @@ function ThemeSettings({
         <p>{t('appearanceDescription')}</p>
       </div>
 
-      <div className="drg-panel drg-setting-card">
-        <div className="drg-panel-heading">
+      <div className="drg-panel drg-setting-card">        <div className="drg-panel-heading">
           <div>
             <h2>{t('language')}</h2>
 
