@@ -2,12 +2,15 @@
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { supabase } from './supabase';
 import { useLanguage } from './i18n';
+import { cacheCatalogue, getPendingSales, readCatalogue, removePendingSale, savePendingSale, type PendingOfflineSale } from './offlineStore';
 
 type Props = {
   companyId: string;
   branchId: string;
   currency: string;
 };
+
+type ColorVariant = { id: string; color_name: string; color_hex: string; stock: number; warehouseStock?: number };
 
 type Product = {
   id: string;
@@ -19,6 +22,8 @@ type Product = {
   tax_rate: number;
   track_stock: boolean;
   stock: number;
+  warehouseStock?: number;
+  colorVariants?: ColorVariant[];
 };
 
 type Customer = {
@@ -30,6 +35,9 @@ type Customer = {
 type CartItem = {
   product: Product;
   quantity: number;
+  colorOptionId?: string;
+  colorName?: string;
+  variantStock?: number;
 };
 
 type Sale = {
@@ -79,7 +87,13 @@ export default function SalesManager({ companyId, branchId, currency }: Props) {
 
   const locale = ne ? 'ne-NP' : 'en-IN';
 
-  const [tab, setTab] = useState<'new' | 'history'>('new');
+  const [tab, setTab] = useState<'new' | 'history' | 'cash-close'>('new');
+  const [cashExpected, setCashExpected] = useState(0);
+  const [cashCounted, setCashCounted] = useState('');
+  const [cashNotes, setCashNotes] = useState('');
+  const [cashClosing, setCashClosing] = useState<any>(null);
+  const [cashCloseLoading, setCashCloseLoading] = useState(false);
+  const [cashCloseSaving, setCashCloseSaving] = useState(false);
   const [products, setProducts] = useState<Product[]>([]);
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [cart, setCart] = useState<CartItem[]>([]);
@@ -96,6 +110,12 @@ export default function SalesManager({ companyId, branchId, currency }: Props) {
   const [message, setMessage] = useState('');
   const [lastBill, setLastBill] = useState<any>(null);
   const [selectedSale, setSelectedSale] = useState<Sale | null>(null);
+  const [pendingSerialSale, setPendingSerialSale] = useState<{id:string;bill_number:string;items:{product_id:string;product_name:string;quantity:number}[]}|null>(null);
+  const [serialScan, setSerialScan] = useState('');
+  const [serialAssigned, setSerialAssigned] = useState<Record<string,number>>({});
+  const [serialSaving, setSerialSaving] = useState(false);
+  const [isOnline, setIsOnline] = useState(navigator.onLine);
+  const [pendingOfflineCount, setPendingOfflineCount] = useState(0);
 
   const [showCustomerForm, setShowCustomerForm] = useState(false);
   const [newCustomerName, setNewCustomerName] = useState('');
@@ -138,7 +158,7 @@ export default function SalesManager({ companyId, branchId, currency }: Props) {
     setError('');
 
     try {
-      const [productResult, stockResult, customerResult, salesResult] =
+      const [productResult, stockResult, customerResult, salesResult, colorOptionsResult, colorStockResult, warehouseResult, warehouseColorResult] =
         await Promise.all([
           supabase
             .from('products')
@@ -167,12 +187,21 @@ export default function SalesManager({ companyId, branchId, currency }: Props) {
             .eq('branch_id', branchId)
             .order('created_at', { ascending: false })
             .limit(100),
+
+          supabase.from('product_color_options').select('id,product_id,color_name,color_hex').eq('company_id', companyId),
+          supabase.from('product_color_inventory').select('color_option_id,quantity_on_hand').eq('company_id', companyId).eq('location_type', 'branch').eq('branch_id', branchId),
+          supabase.from('warehouse_inventory').select('product_id,quantity_on_hand').eq('company_id',companyId),
+          supabase.from('product_color_inventory').select('color_option_id,quantity_on_hand').eq('company_id',companyId).eq('location_type','warehouse'),
         ]);
 
       if (productResult.error) throw productResult.error;
       if (stockResult.error) throw stockResult.error;
       if (customerResult.error) throw customerResult.error;
       if (salesResult.error) throw salesResult.error;
+      if (colorOptionsResult.error) throw colorOptionsResult.error;
+      if (colorStockResult.error) throw colorStockResult.error;
+      if (warehouseResult.error) throw warehouseResult.error;
+      if (warehouseColorResult.error) throw warehouseColorResult.error;
 
       // Load the product costs for the sales displayed in history.
       const saleIds = (salesResult.data || []).map(
@@ -202,30 +231,108 @@ export default function SalesManager({ companyId, branchId, currency }: Props) {
         ])
       );
 
-      setProducts(
-        (productResult.data || []).map((p: any) => ({
-          ...p,
-          selling_price: Number(p.selling_price || 0),
-          tax_rate: Number(p.tax_rate || 0),
-          stock: Number(stockMap.get(p.id) || 0),
-        }))
-      );
-
+      const colorStockMap = new Map((colorStockResult.data || []).map((row: any) => [row.color_option_id, Number(row.quantity_on_hand || 0)]));
+      const warehouseColorMap = new Map((warehouseColorResult.data || []).map((row:any)=>[row.color_option_id,Number(row.quantity_on_hand||0)]));
+      const warehouseStockMap = new Map<string,number>();
+      for(const row of warehouseResult.data||[]) warehouseStockMap.set(row.product_id,(warehouseStockMap.get(row.product_id)||0)+Number(row.quantity_on_hand||0));
+      const colorsByProduct = new Map<string, ColorVariant[]>();
+      for (const color of colorOptionsResult.data || []) {
+        const list = colorsByProduct.get(color.product_id) || [];
+        list.push({ id: color.id, color_name: color.color_name, color_hex: color.color_hex, stock: Number(colorStockMap.get(color.id) || 0), warehouseStock: Number(warehouseColorMap.get(color.id)||0) });
+        colorsByProduct.set(color.product_id, list);
+      }
+      const catalogueProducts = (productResult.data || []).map((p: any) => ({
+        ...p,
+        selling_price: Number(p.selling_price || 0),
+        tax_rate: Number(p.tax_rate || 0),
+        stock: Number(stockMap.get(p.id) || 0),
+        warehouseStock: Number(warehouseStockMap.get(p.id)||0),
+        colorVariants: colorsByProduct.get(p.id) || [],
+      }));
+      setProducts(catalogueProducts);
       setCustomers(customerResult.data || []);
+      await cacheCatalogue('catalogue:' + companyId + ':' + branchId, { products: catalogueProducts, customers: customerResult.data || [] });
       setSales(salesResult.data || []);
     } catch (err: any) {
-      setError(
-        err.message ||
-        tr('Unable to load sales data.', 'बिक्री विवरण लोड गर्न सकिएन।')
-      );
+      try {
+        const cached = await readCatalogue<{products: Product[]; customers: Customer[]}>('catalogue:' + companyId + ':' + branchId);
+        if (cached?.products?.length) {
+          setProducts(cached.products);
+          setCustomers(cached.customers || []);
+          setMessage(tr('Offline mode: using the last saved catalogue. Stock is provisional until sync.', 'अफलाइन मोड: पछिल्लो सुरक्षित क्याटलग प्रयोग हुँदैछ। स्टक सिंक नभएसम्म अस्थायी हो।'));
+        } else {
+          setError(err.message || tr('No saved catalogue is available offline. Connect once to download products.', 'अफलाइन क्याटलग छैन। उत्पादन डाउनलोड गर्न इन्टरनेट जोड्नुहोस्।'));
+        }
+      } catch {
+        setError(err.message || tr('Unable to load sales data.', 'बिक्री विवरण लोड गर्न सकिएन।'));
+      }
     } finally {
       setLoading(false);
     }
   }
 
+  useEffect(() => { void loadData(); }, [companyId, branchId]);
+
   useEffect(() => {
-    loadData();
+    let active = true;
+    const refreshQueue = async () => {
+      try { const queued = await getPendingSales(); if (active) setPendingOfflineCount(queued.filter(x => x.companyId === companyId && x.branchId === branchId).length); } catch { /* local storage unavailable */ }
+    };
+    const syncQueue = async () => {
+      if (!navigator.onLine) return;
+      const queued = await getPendingSales();
+      for (const sale of queued.filter(x => x.companyId === companyId && x.branchId === branchId)) {
+        try {
+          const { error: syncError } = await supabase.rpc('pos_create_sale_idempotent', {
+            p_client_transaction_id: sale.clientTransactionId, p_company_id: sale.companyId,
+            p_branch_id: sale.branchId, p_customer_id: sale.customerId, p_items: sale.items,
+            p_paid_amount: sale.paidAmount, p_payment_method: sale.paymentMethod,
+          });
+          if (syncError) throw syncError;
+          await removePendingSale(sale.clientTransactionId);
+        } catch (syncError) {
+          console.warn('LADYBUG offline sale remains queued for retry:', syncError);
+          break;
+        }
+      }
+      await refreshQueue();
+      if (navigator.onLine) void loadData();
+    };
+    const onOnline = () => { setIsOnline(true); void syncQueue(); };
+    const onOffline = () => setIsOnline(false);
+    window.addEventListener('online', onOnline); window.addEventListener('offline', onOffline);
+    void refreshQueue(); if (navigator.onLine) void syncQueue();
+    return () => { active = false; window.removeEventListener('online', onOnline); window.removeEventListener('offline', onOffline); };
   }, [companyId, branchId]);
+
+  async function loadCashClosing() {
+    setCashCloseLoading(true); setError('');
+    try {
+      const now = new Date(), start = new Date(now.getFullYear(),now.getMonth(),now.getDate()), end = new Date(now.getFullYear(),now.getMonth(),now.getDate()+1);
+      const businessDate = `${start.getFullYear()}-${String(start.getMonth()+1).padStart(2,'0')}-${String(start.getDate()).padStart(2,'0')}`;
+      const [{data:rows,error:salesError},{data:closing,error:closingError}] = await Promise.all([
+        supabase.from('sales').select('paid_amount,payment_method,status').eq('company_id',companyId).eq('branch_id',branchId).gte('sale_date',start.toISOString()).lt('sale_date',end.toISOString()),
+        supabase.from('daily_cash_closings').select('*').eq('company_id',companyId).eq('branch_id',branchId).eq('business_date',businessDate).order('created_at',{ascending:false}).limit(1).maybeSingle()
+      ]);
+      if(salesError)throw salesError;if(closingError)throw closingError;
+      setCashExpected((rows||[]).reduce((sum:number,sale:any)=>['cancelled','void','draft'].includes(String(sale.status||'').toLowerCase())?sum:String(sale.payment_method||'').toLowerCase()==='cash'?sum+Number(sale.paid_amount||0):sum,0));
+      setCashClosing(closing||null);setCashCounted(closing?String(closing.counted_cash):'');setCashNotes(closing?.notes||'');
+    }catch(err:any){setError(err.message||tr('Unable to load cash closing.','नगद मिलान लोड गर्न सकिएन।'));}
+    finally{setCashCloseLoading(false);}
+  }
+  useEffect(()=>{if(tab==='cash-close')void loadCashClosing();},[tab,companyId,branchId]);
+  async function saveCashClosing(){
+    const counted=Number(cashCounted);
+    if(cashCounted.trim()===''||!Number.isFinite(counted)||counted<0){setError(tr('Enter a valid counted cash amount.','गनेको नगद रकम सही लेख्नुहोस्।'));return;}
+    setCashCloseSaving(true);setError('');setMessage('');
+    try{
+      const {data:authData,error:authError}=await supabase.auth.getUser();if(authError)throw authError;if(!authData.user)throw new Error(tr('Please sign in again.','कृपया फेरि लगइन गर्नुहोस्।'));
+      const now=new Date(),businessDate=`${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`;
+      const {error:saveError}=await supabase.from('daily_cash_closings').upsert({company_id:companyId,branch_id:branchId,business_date:businessDate,staff_user_id:authData.user.id,expected_cash:cashExpected,counted_cash:counted,notes:cashNotes.trim()||null},{onConflict:'company_id,branch_id,business_date,staff_user_id'});
+      if(saveError)throw saveError;setMessage(tr('Daily cash closing saved.','आजको नगद मिलान सुरक्षित भयो।'));await loadCashClosing();
+    }catch(err:any){setError(err.message||tr('Could not save cash closing.','नगद मिलान सुरक्षित गर्न सकिएन।'));}
+    finally{setCashCloseSaving(false);}
+  }
 
   const filteredProducts = useMemo(() => {
     const term = search.toLowerCase().trim();
@@ -313,74 +420,46 @@ export default function SalesManager({ companyId, branchId, currency }: Props) {
     };
   }, [sales, saleCostItems]);
 
-  function addToCart(product: Product) {
+  function addToCart(product: Product, variant?: ColorVariant) {
     setError('');
     setMessage('');
-
-    if (product.track_stock && product.stock <= 0) {
-      setError(
-        `${product.product_name} ${
-          tr('is out of stock.', 'को स्टक सकिएको छ।')
-        }`
-      );
+    if (product.colorVariants?.length && !variant) {
+      setError('Choose a colour before adding this SKU to the bill.');
       return;
     }
-
+    const available = variant ? variant.stock : product.stock;
+    if (product.track_stock && available <= 0) {
+      setError(`${product.product_name}${variant ? ' · ' + variant.color_name : ''} is out of stock.`);
+      return;
+    }
+    const key = product.id + ':' + (variant?.id || '');
     setCart(current => {
-      const existing = current.find(
-        item => item.product.id === product.id
-      );
-
+      const existing = current.find(item => item.product.id + ':' + (item.colorOptionId || '') === key);
       if (existing) {
-        if (
-          product.track_stock &&
-          existing.quantity + 1 > product.stock
-        ) {
-          setError(
-            `${tr('Only', 'जम्मा')} ${product.stock} ${
-              tr('units of', 'एकाइ मात्र उपलब्ध छन्:')
-            } ${product.product_name}.`
-          );
+        if (product.track_stock && existing.quantity + 1 > available) {
+          setError(`Only ${available} pieces of ${product.product_name}${variant ? ' · ' + variant.color_name : ''} are available.`);
           return current;
         }
-
-        return current.map(item =>
-          item.product.id === product.id
-            ? { ...item, quantity: item.quantity + 1 }
-            : item
-        );
+        return current.map(item => item.product.id + ':' + (item.colorOptionId || '') === key ? { ...item, quantity: item.quantity + 1 } : item);
       }
-
-      return [...current, { product, quantity: 1 }];
+      return [...current, { product, quantity: 1, colorOptionId: variant?.id, colorName: variant?.color_name, variantStock: variant?.stock }];
     });
   }
 
-  function changeQuantity(productId: string, quantity: number) {
+  function changeQuantity(itemKey: string, quantity: number) {
+    const [productId, colorOptionId] = itemKey.split(':');
     if (quantity <= 0) {
-      setCart(current =>
-        current.filter(item => item.product.id !== productId)
-      );
+      setCart(current => current.filter(item => !(item.product.id === productId && (item.colorOptionId || '') === (colorOptionId || ''))));
       return;
     }
-
-    const product = products.find(p => p.id === productId);
-
-    if (product?.track_stock && quantity > product.stock) {
-      setError(
-        `${tr('Available stock is only', 'उपलब्ध स्टक जम्मा')} ${product.stock}.`
-      );
+    const item = cart.find(x => x.product.id === productId && (x.colorOptionId || '') === (colorOptionId || ''));
+    const available = item?.colorOptionId ? item.variantStock ?? 0 : products.find(p => p.id === productId)?.stock ?? 0;
+    if (item?.product.track_stock && quantity > available) {
+      setError(`Available stock is only ${available}.`);
       return;
     }
-
     setError('');
-
-    setCart(current =>
-      current.map(item =>
-        item.product.id === productId
-          ? { ...item, quantity }
-          : item
-      )
-    );
+    setCart(current => current.map(x => x.product.id === productId && (x.colorOptionId || '') === (colorOptionId || '') ? { ...x, quantity } : x));
   }
 
   async function createCustomer(e: React.FormEvent) {
@@ -428,89 +507,86 @@ export default function SalesManager({ companyId, branchId, currency }: Props) {
   }
 
   async function completeSale() {
-    setError('');
-    setMessage('');
-
-    if (cart.length === 0) {
-      setError(
-        tr('Please add at least one product.', 'कम्तीमा एउटा उत्पादन थप्नुहोस्।')
-      );
-      return;
-    }
-
-    if (!Number.isFinite(paid) || paid < 0 || paid > total) {
-      setError(
-        tr('Enter a valid received amount.', 'प्राप्त रकम सही रूपमा लेख्नुहोस्।')
-      );
-      return;
-    }
-
-    if (due > 0 && !customerId) {
-      setError(
-        tr(
-          'Select a customer before creating a bill with an unpaid balance.',
-          'भुक्तानी बाँकी राखेर बिल बनाउनुअघि ग्राहक छान्नुहोस्।'
-        )
-      );
-      return;
-    }
-
-    if (
-      !window.confirm(
-        `${tr('Complete this sale for', 'यो बिक्री पूरा गर्ने रकम')} ${money(total)}?`
-      )
-    ) return;
-
+    setError(''); setMessage('');
+    if (!cart.length) { setError(tr('Please add at least one product.', 'कम्तीमा एउटा उत्पादन थप्नुहोस्।')); return; }
+    if (!Number.isFinite(paid) || paid < 0 || paid > total) { setError(tr('Enter a valid received amount.', 'प्राप्त रकम सही रूपमा लेख्नुहोस्।')); return; }
+    if (due > 0 && !customerId) { setError(tr('Select a customer before creating a bill with an unpaid balance.', 'भुक्तानी बाँकी राखेर बिल बनाउनुअघि ग्राहक छान्नुहोस्।')); return; }
+    if (!window.confirm(`${tr('Complete this sale for', 'यो बिक्री पूरा गर्ने रकम')} ${money(total)}?`)) return;
     setSaving(true);
-
+    const transactionId = crypto.randomUUID();
+    const localBill = 'LOCAL-' + transactionId.slice(0, 8).toUpperCase();
+    const sale: PendingOfflineSale = {
+      clientTransactionId: transactionId, companyId, branchId, customerId: customerId || null,
+      items: cart.map(item => ({ product_id: item.product.id, quantity: item.quantity, color_option_id: item.colorOptionId || null })),
+      paidAmount: paid, paymentMethod, createdAt: new Date().toISOString(),
+      billNumber: localBill, totalAmount: total,
+    };
     try {
-      const items = cart.map(item => ({
-        product_id: item.product.id,
-        quantity: item.quantity,
-      }));
-
-      const { data, error: saleError } = await supabase.rpc(
-        'pos_create_sale',
-        {
-          p_company_id: companyId,
-          p_branch_id: branchId,
-          p_customer_id: customerId || null,
-          p_items: items,
-          p_paid_amount: paid,
-          p_payment_method: paymentMethod,
-        }
-      );
-
-      if (saleError) throw saleError;
-
-      setLastBill({
-        ...data,
-        customer_name:
-          customers.find(c => c.id === customerId)?.full_name ||
-          tr('Walk-in Customer', 'साधारण ग्राहक'),
-        items: [...cart],
-        date: new Date().toISOString(),
+      await savePendingSale(sale);
+      setPendingOfflineCount(count => count + 1);
+      if (!navigator.onLine) {
+        setLastBill({ bill_number: localBill, total_amount: total, paid_amount: paid, due_amount: due,
+          customer_name: customers.find(c => c.id === customerId)?.full_name || tr('Walk-in Customer', 'साधारण ग्राहक'),
+          items: [...cart], date: sale.createdAt, pending_sync: true });
+        setProducts(current => current.map(product => {
+          const sold = sale.items.find(item => item.product_id === product.id)?.quantity || 0;
+          return sold ? { ...product, stock: Math.max(0, product.stock - sold), colorVariants: (product.colorVariants || []).map(v => { const qty = cart.filter(i => i.product.id === product.id && i.colorOptionId === v.id).reduce((sum, i) => sum + i.quantity, 0); return { ...v, stock: Math.max(0, v.stock - qty) }; }) } : product;
+        }));
+        setCart([]); setCustomerId(''); setPaidAmount(''); setPaymentMethod('cash'); setSearch(''); setPendingSerialSale(null);
+        setMessage(tr('Sale saved on this device. It will sync automatically when internet returns. LOCAL bill number is temporary.', 'बिक्री यस उपकरणमा सुरक्षित भयो। इन्टरनेट आएपछि स्वतः सिंक हुनेछ। LOCAL बिल नम्बर अस्थायी हो।'));
+        return;
+      }
+      const { data, error: saleError } = await supabase.rpc('pos_create_sale_idempotent', {
+        p_client_transaction_id: transactionId, p_company_id: companyId, p_branch_id: branchId,
+        p_customer_id: customerId || null, p_items: sale.items, p_paid_amount: paid, p_payment_method: paymentMethod,
       });
-
-      setCart([]);
-      setCustomerId('');
-      setPaidAmount('');
-      setPaymentMethod('cash');
-      setSearch('');
-
-      setMessage(
-        `${tr('Sale completed. Bill number:', 'बिक्री पूरा भयो। बिल नम्बर:')} ${data.bill_number}`
-      );
-
+      if (saleError) throw saleError;
+      await removePendingSale(transactionId);
+      setPendingOfflineCount(count => Math.max(0, count - 1));
+      setLastBill({ ...data, customer_name: customers.find(c => c.id === customerId)?.full_name || tr('Walk-in Customer', 'साधारण ग्राहक'), items: [...cart], date: new Date().toISOString() });
+      const {data:autoAssigned}=await supabase.from('bag_units').select('product_id').eq('company_id',companyId).eq('sale_id',data.sale_id).eq('status','sold');
+      const autoCounts:Record<string,number>={}; for(const unit of autoAssigned||[]) autoCounts[unit.product_id]=(autoCounts[unit.product_id]||0)+1;
+      setPendingSerialSale({id:data.sale_id,bill_number:data.bill_number,items:Array.from(cart.reduce((map,item)=>{const current=map.get(item.product.id)||{product_id:item.product.id,product_name:item.product.product_name,quantity:0};current.quantity+=item.quantity;map.set(item.product.id,current);return map;},new Map<string,{product_id:string;product_name:string;quantity:number}>()).values())});
+      setSerialAssigned(autoCounts); setSerialScan('');
+      setCart([]); setCustomerId(''); setPaidAmount(''); setPaymentMethod('cash'); setSearch('');
+      setMessage(`${tr('Sale completed. Bill number:', 'बिक्री पूरा भयो। बिल नम्बर:')} ${data.bill_number}`);
       await loadData();
     } catch (err: any) {
-      setError(
-        err.message ||
-        tr('Could not complete the sale.', 'बिक्री पूरा गर्न सकिएन।')
-      );
+      setLastBill({ bill_number: localBill, total_amount: total, paid_amount: paid, due_amount: due,
+        customer_name: customers.find(c => c.id === customerId)?.full_name || tr('Walk-in Customer', 'साधारण ग्राहक'),
+        items: [...cart], date: sale.createdAt, pending_sync: true });
+      setCart([]); setCustomerId(''); setPaidAmount(''); setPaymentMethod('cash'); setSearch('');
+      setMessage(tr('Sale is safely stored on this device and waiting to sync. LOCAL bill number is temporary.', 'बिक्री यस उपकरणमा सुरक्षित छ र सिंक हुन पर्खिरहेको छ। LOCAL बिल नम्बर अस्थायी हो।'));
+      setError(''); console.warn('LADYBUG sale queued after response/network problem:', err);
     } finally {
       setSaving(false);
+      try { setPendingOfflineCount((await getPendingSales()).filter(x => x.companyId === companyId && x.branchId === branchId).length); } catch { /* ignore */ }
     }
+  }
+
+  async function assignScannedSerial() {
+    if (!pendingSerialSale || !serialScan.trim()) return;
+    setSerialSaving(true); setError('');
+    try {
+      const code = serialScan.trim().toUpperCase();
+      const {data:unit,error:lookupError} = await supabase.from('bag_units')
+        .select('id,product_id,serial_code').eq('company_id',companyId).eq('branch_id',branchId)
+        .eq('serial_code',code).eq('status','in_stock').maybeSingle();
+      if (lookupError) throw lookupError;
+      if (!unit) throw new Error('Serial not found at this shop, or it has already been sold/transferred.');
+      const saleItem = pendingSerialSale?.items.find(item=>item.product_id===unit.product_id);
+      if (!saleItem) throw new Error('This bag product is not included on bill '+pendingSerialSale.bill_number+'.');
+      const {count,error:countError}=await supabase.from('bag_units').select('id',{count:'exact',head:true})
+        .eq('company_id',companyId).eq('sale_id',pendingSerialSale.id).eq('product_id',unit.product_id).eq('status','sold');
+      if(countError)throw countError;
+      if((count||0)>=saleItem.quantity)throw new Error('All units of this product on this bill already have serials assigned.');
+      const {error:assignError}=await supabase.rpc('pos_mark_bag_unit_sold',{p_company_id:companyId,p_unit_id:unit.id,p_sale_id:pendingSerialSale.id});
+      if(assignError)throw assignError;
+      setSerialAssigned(current=>({...current,[unit.product_id]:(current[unit.product_id]||0)+1}));
+      setSerialScan('');
+      setMessage('Serial '+unit.serial_code+' assigned to '+pendingSerialSale.bill_number+'.');
+    } catch(err:any) { setError(err.message||'Could not assign this bag serial.'); }
+    finally { setSerialSaving(false); }
   }
 
   async function openSale(sale: Sale) {
@@ -574,8 +650,8 @@ export default function SalesManager({ companyId, branchId, currency }: Props) {
 
     const rows = items.map((item: any) => {
       const name =
-        item.product?.product_name ||
-        item.product_name_snapshot ||
+        (item.product?.product_name ? item.product.product_name + (item.colorName ? ' · ' + item.colorName : '') : null) ||
+        (item.product_name_snapshot ? item.product_name_snapshot + (item.color_name_snapshot ? ' · ' + item.color_name_snapshot : '') : null) ||
         tr('Product', 'उत्पादन');
 
       const price =
@@ -780,6 +856,11 @@ export default function SalesManager({ companyId, branchId, currency }: Props) {
         </button>
       </div>
 
+      <div style={{ ...styles.panel, padding: 12, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', borderColor: isOnline ? '#b8e3c8' : '#e6c27a' }}>
+        <div style={{ fontWeight: 800, color: isOnline ? '#247443' : '#946200' }}>{isOnline ? '● ONLINE' : '● OFFLINE'} · {pendingOfflineCount} {tr('sale(s) waiting to sync', 'बिक्री सिंक हुन बाँकी')}</div>
+        <div style={{ ...styles.muted, maxWidth: 600 }}>{tr('Offline sales are stored on this device. LOCAL receipt numbers are temporary until server confirmation. Offline stock is provisional across disconnected devices.', 'अफलाइन बिक्री यस उपकरणमा सुरक्षित हुन्छ। सर्भरमा पुष्टि नभएसम्म LOCAL रसिद अस्थायी हुन्छ। छुट्टिएका उपकरणबीच अफलाइन स्टक अस्थायी हुन्छ।')}</div>
+      </div>
+
       <div style={styles.tabs}>
         <button
           style={{ ...styles.tab, ...(tab === 'new' ? styles.activeTab : {}) }}
@@ -811,7 +892,7 @@ export default function SalesManager({ companyId, branchId, currency }: Props) {
             <div style={styles.panel}>
               <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
                 <div>
-                  <b>{tr('Last sale completed successfully', 'पछिल्लो बिक्री सफलतापूर्वक पूरा भयो')}</b>
+                  <b>{lastBill.pending_sync ? tr('Sale saved · waiting to sync', 'बिक्री सुरक्षित भयो · सिंक हुन बाँकी') : tr('Last sale completed successfully', 'पछिल्लो बिक्री सफलतापूर्वक पूरा भयो')}</b>
                   <div style={styles.muted}>
                     {tr('Bill:', 'बिल:')} {lastBill.bill_number}
                   </div>
@@ -820,10 +901,24 @@ export default function SalesManager({ companyId, branchId, currency }: Props) {
                   </div>
                 </div>
 
+
                 <button style={styles.goldButton} onClick={() => printReceipt(lastBill)}>
                   {tr('Print Receipt', 'रसिद प्रिन्ट गर्नुहोस्')}
                 </button>
               </div>
+              {pendingSerialSale && pendingSerialSale.id===lastBill.sale_id && <div style={{marginTop:14,paddingTop:12,borderTop:'1px solid #e5e8ed'}}>
+                <b>Bag serials linked to this bill</b>
+                <div style={styles.muted}>Registered bag barcodes are assigned automatically during checkout. Scan only any remaining unregistered physical units.</div>
+                {pendingSerialSale?.items.some(item=>(serialAssigned[item.product_id]||0)<item.quantity) && <div style={{display:'flex',gap:8,marginTop:10,flexWrap:'wrap'}}>
+                  <input autoFocus value={serialScan} onChange={e=>setSerialScan(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();void assignScannedSerial();}}} placeholder="Scan remaining serial and press Enter" style={{...styles.input,flex:'1 1 220px'}}/>
+                  <button disabled={serialSaving||!serialScan.trim()} style={styles.button} onClick={()=>void assignScannedSerial()}>{serialSaving?'Saving…':'Assign serial'}</button>
+                </div>}
+                {!pendingSerialSale?.items.some(item=>(serialAssigned[item.product_id]||0)<item.quantity)&&<div style={{fontSize:12,color:'#167c48',marginTop:8}}>All units on this bill have serials assigned.</div>}
+                <div style={{display:'grid',gap:5,marginTop:10}}>
+                  {pendingSerialSale?.items.map(item=><div key={item.product_id} style={{display:'flex',justifyContent:'space-between',gap:8,fontSize:12}}><span>{item.product_name}</span><b>{serialAssigned[item.product_id]||0} / {item.quantity} scanned</b></div>)}
+                </div>
+                <button style={{...styles.secondaryButton,marginTop:8}} onClick={()=>setPendingSerialSale(null)}>Finish serial scanning</button>
+              </div>}
             </div>
           )}
 
@@ -856,21 +951,24 @@ export default function SalesManager({ companyId, branchId, currency }: Props) {
                       {money(product.selling_price)}
                     </b>
 
-                    <span style={styles.muted}>
-                      {product.track_stock
-                        ? `${tr('Stock:', 'स्टक:')} ${product.stock}`
-                        : tr('Stock not tracked', 'स्टक ट्र्याक गरिएको छैन')}
-                    </span>
-
-                    <button
-                      style={styles.secondaryButton}
-                      onClick={() => addToCart(product)}
-                      disabled={product.track_stock && product.stock <= 0}
-                    >
-                      {product.track_stock && product.stock <= 0
-                        ? tr('Out of stock', 'स्टक सकियो')
-                        : tr('Add to bill', 'बिलमा थप्नुहोस्')}
-                    </button>
+                    {product.colorVariants?.length ? (
+                      <div style={{ display: 'grid', gap: 7 }}>
+                        <small style={styles.muted}>Shop stock (warehouse stock is separate until transferred)</small>
+                        {product.colorVariants.map(variant => (
+                          <button key={variant.id} style={{ ...styles.secondaryButton, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, opacity: variant.stock <= 0 ? .55 : 1 }} onClick={() => addToCart(product, variant)} disabled={variant.stock <= 0}>
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}><i style={{ width: 13, height: 13, borderRadius: '50%', background: variant.color_hex, border: '1px solid #aab3bf' }} />{variant.color_name}</span>
+                            <b>{variant.stock} pcs in shop{variant.warehouseStock ? ' · '+variant.warehouseStock+' in warehouse' : ''}</b>
+                          </button>
+                        ))}
+                      </div>
+                    ) : (
+                      <>
+                        <span style={styles.muted}>{product.track_stock ? `${tr('Shop stock:', 'पसल स्टक:')} ${product.stock}${product.warehouseStock ? ' · Warehouse: '+product.warehouseStock : ''}` : tr('Stock not tracked', 'स्टक ट्र्याक गरिएको छैन')}</span>
+                        <button style={styles.secondaryButton} onClick={() => addToCart(product)} disabled={product.track_stock && product.stock <= 0}>
+                          {product.track_stock && product.stock <= 0 ? tr('Out of stock', 'स्टक सकियो') : tr('Add to bill', 'बिलमा थप्नुहोस्')}
+                        </button>
+                      </>
+                    )}
                   </div>
                 ))}
 
@@ -901,9 +999,9 @@ export default function SalesManager({ companyId, branchId, currency }: Props) {
 
                   <tbody>
                     {cart.map(item => (
-                      <tr key={item.product.id}>
+                      <tr key={item.product.id + ':' + (item.colorOptionId || '')}>
                         <td style={styles.td}>
-                          <b>{item.product.product_name}</b>
+                          <b>{item.product.product_name}{item.colorName ? ' · ' + item.colorName : ''}</b>
                         </td>
 
                         <td style={styles.td}>
@@ -914,7 +1012,7 @@ export default function SalesManager({ companyId, branchId, currency }: Props) {
                             value={item.quantity}
                             style={{ ...styles.input, width: 70, padding: 7 }}
                             onChange={e =>
-                              changeQuantity(item.product.id, Number(e.target.value))
+                              changeQuantity(item.product.id + ':' + (item.colorOptionId || ''), Number(e.target.value))
                             }
                           />
                         </td>
@@ -930,7 +1028,7 @@ export default function SalesManager({ companyId, branchId, currency }: Props) {
                         <td style={styles.td}>
                           <button
                             style={styles.secondaryButton}
-                            onClick={() => changeQuantity(item.product.id, 0)}
+                            onClick={() => changeQuantity(item.product.id + ':' + (item.colorOptionId || ''), 0)}
                           >
                             {tr('Remove', 'हटाउनुहोस्')}
                           </button>
@@ -1103,6 +1201,26 @@ export default function SalesManager({ companyId, branchId, currency }: Props) {
             </section>
           </div>
         </>
+      )}
+
+      {!loading && tab === 'cash-close' && (
+        <section style={styles.panel}>
+          <h3 style={{marginTop:0}}>{tr('Daily Cash Closing','दैनिक नगद मिलान')}</h3>
+          <p style={styles.muted}>{tr('Compare today’s cash sales with the physical cash in the drawer. Bank, card and wallet payments are excluded.','आजको नगद बिक्री र क्यास ड्रअरमा भएको नगद तुलना गर्नुहोस्। बैंक, कार्ड र वालेट समावेश हुँदैन।')}</p>
+          {cashCloseLoading?<p style={styles.muted}>{tr('Loading cash figures…','नगद विवरण लोड हुँदैछ…')}</p>:<>
+            <div style={styles.grid}>
+              <div style={styles.product}><span style={styles.muted}>{tr('Expected cash','अपेक्षित नगद')}</span><strong style={{fontSize:22}}>{money(cashExpected)}</strong></div>
+              <div style={styles.product}><span style={styles.muted}>{tr('Counted cash','गनेको नगद')}</span><strong style={{fontSize:22}}>{cashCounted===''?'—':money(Number(cashCounted))}</strong></div>
+              <div style={styles.product}><span style={styles.muted}>{tr('Difference','फरक')}</span><strong style={{fontSize:22,color:cashCounted===''?'#64748b':Number(cashCounted)-cashExpected<0?'#dc2626':'#15803d'}}>{cashCounted===''?'—':money(Number(cashCounted)-cashExpected)}</strong></div>
+            </div>
+            <div style={{display:'grid',gap:12,maxWidth:520,marginTop:18}}>
+              <label style={styles.label}>{tr('Cash physically counted','वास्तवमा गनेको नगद')}<input type="number" min="0" step="0.01" value={cashCounted} onChange={e=>setCashCounted(e.target.value)} style={styles.input}/></label>
+              <label style={styles.label}>{tr('Notes (optional)','कैफियत (ऐच्छिक)')}<textarea value={cashNotes} onChange={e=>setCashNotes(e.target.value)} rows={3} style={styles.input}/></label>
+              {cashClosing&&<p style={styles.muted}>{tr('Last saved','अन्तिम सुरक्षित समय')}: {new Date(cashClosing.created_at).toLocaleString(locale)}</p>}
+              <button style={styles.goldButton} disabled={cashCloseSaving} onClick={saveCashClosing}>{cashCloseSaving?tr('Saving…','सुरक्षित हुँदैछ…'):tr('Save Daily Closing','दैनिक मिलान सुरक्षित गर्नुहोस्')}</button>
+            </div>
+          </>}
+        </section>
       )}
 
       {!loading && tab === 'history' && (

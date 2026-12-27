@@ -7,6 +7,7 @@ type Props = {
   companyId: string;
   branchId: string;
   currency: string;
+  canViewAll?: boolean;
 };
 
 type Tab =
@@ -17,6 +18,9 @@ type Tab =
   | 'Purchases'
   | 'Expenses'
   | 'Inventory'
+  | 'Stock Loss'
+  | 'Staff Sales'
+  | 'Cash Closing'
   | 'Outstanding';
 
 type Period = 'Today' | 'Week' | 'Month' | 'Year' | 'Custom';
@@ -461,7 +465,7 @@ function ExpenseBreakdown({
   );
 }
 
-export default function ReportsManager({ companyId, branchId, currency }: Props) {
+export default function ReportsManager({ companyId, branchId, currency, canViewAll = false }: Props) {
   const { language } = useLanguage();
   const ne = language === 'ne';
   const tr = (english: string, nepali: string) => ne ? nepali : english;
@@ -477,11 +481,15 @@ export default function ReportsManager({ companyId, branchId, currency }: Props)
   const [purchases, setPurchases] = useState<any[]>([]);
   const [expenses, setExpenses] = useState<any[]>([]);
   const [payments, setPayments] = useState<any[]>([]);
+  const [stockLossMovements, setStockLossMovements] = useState<any[]>([]);
+  const [salesAttribution, setSalesAttribution] = useState<any[]>([]);
+  const [cashClosings, setCashClosings] = useState<any[]>([]);
   const [inventory, setInventory] = useState<any[]>([]);
   const [customers, setCustomers] = useState<any[]>([]);
   const [suppliers, setSuppliers] = useState<any[]>([]);
   const [quotes, setQuotes] = useState<any[]>([]);
   const [orders, setOrders] = useState<any[]>([]);
+  const [reportBranches, setReportBranches] = useState<{ id: string; branch_name: string }[]>([]);
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -502,30 +510,43 @@ export default function ReportsManager({ companyId, branchId, currency }: Props)
     setError('');
 
     try {
+      let reportBranchIds = [branchId];
+      let reportBranchNames = new Map<string, string>();
+      if (canViewAll) {
+        const { data: activeBranches, error: branchesError } = await supabase
+          .from('branches')
+          .select('id, branch_name')
+          .eq('company_id', companyId)
+          .eq('is_active', true);
+        if (branchesError) throw branchesError;
+        reportBranchIds = (activeBranches || []).map((branch: { id: string }) => branch.id);
+        reportBranchNames = new Map((activeBranches || []).map((branch: any) => [branch.id, branch.branch_name]));
+        setReportBranches((activeBranches || []) as { id: string; branch_name: string }[]);
+      }
       const start = new Date(`${from}T00:00:00`).toISOString();
       const end = new Date(`${to}T23:59:59.999`).toISOString();
 
       const results = await Promise.all([
         supabase.from('sales').select('*')
-          .eq('company_id', companyId).eq('branch_id', branchId)
+          .eq('company_id', companyId).in('branch_id', reportBranchIds)
           .gte('sale_date', start).lte('sale_date', end)
           .order('sale_date', { ascending: false }),
 
         supabase.from('sale_items').select('*')
-          .eq('company_id', companyId).eq('branch_id', branchId),
+          .eq('company_id', companyId).in('branch_id', reportBranchIds),
 
         supabase.from('purchases').select('*')
-          .eq('company_id', companyId).eq('branch_id', branchId)
+          .eq('company_id', companyId).in('branch_id', reportBranchIds)
           .gte('purchase_date', start).lte('purchase_date', end)
           .order('purchase_date', { ascending: false }),
 
         supabase.from('expenses').select('*')
-          .eq('company_id', companyId).eq('branch_id', branchId)
+          .eq('company_id', companyId).in('branch_id', reportBranchIds)
           .gte('expense_date', start).lte('expense_date', end)
           .order('expense_date', { ascending: false }),
 
         supabase.from('branch_inventory').select('*, products(product_name, sku, purchase_price)')
-          .eq('company_id', companyId).eq('branch_id', branchId),
+          .eq('company_id', companyId).in('branch_id', reportBranchIds),
 
         supabase.from('customers').select('id, full_name, phone, opening_balance')
           .eq('company_id', companyId),
@@ -534,19 +555,25 @@ export default function ReportsManager({ companyId, branchId, currency }: Props)
           .eq('company_id', companyId),
 
         supabase.from('wholesale_quotes').select('*')
-          .eq('company_id', companyId).eq('branch_id', branchId)
+          .eq('company_id', companyId).in('branch_id', reportBranchIds)
           .gte('quote_date', from).lte('quote_date', to)
           .order('quote_date', { ascending: false }),
 
         supabase.from('wholesale_sales_orders').select('*')
-          .eq('company_id', companyId).eq('branch_id', branchId)
+          .eq('company_id', companyId).in('branch_id', reportBranchIds)
           .gte('order_date', from).lte('order_date', to)
           .order('order_date', { ascending: false }),
 
         supabase.from('payments').select('*')
-          .eq('company_id', companyId).eq('branch_id', branchId)
+          .eq('company_id', companyId).in('branch_id', reportBranchIds)
           .gte('payment_date', start).lte('payment_date', end)
           .order('payment_date', { ascending: false }),
+
+        supabase.from('stock_movements').select('id, branch_id, product_id, movement_type, quantity_delta, unit_cost, notes, created_at')
+          .eq('company_id', companyId).in('branch_id', reportBranchIds)
+          .eq('movement_type', 'damage')
+          .gte('created_at', start).lte('created_at', end)
+          .order('created_at', { ascending: false }),
       ]);
 
       const failed = results.find(r => r.error);
@@ -567,6 +594,48 @@ export default function ReportsManager({ companyId, branchId, currency }: Props)
       setQuotes(results[7].data || []);
       setOrders(results[8].data || []);
       setPayments(results[9].data || []);
+      setStockLossMovements(results[10].data || []);
+      const { data: attributionRows, error: attributionError } = await supabase
+        .from('sale_staff_attribution')
+        .select('sale_id, branch_id, staff_user_id, created_at')
+        .eq('company_id', companyId).in('branch_id', reportBranchIds)
+        .gte('created_at', start).lte('created_at', end);
+      if (attributionError && !['42P01', 'PGRST205'].includes(String((attributionError as any).code || ''))) throw attributionError;
+      const safeAttributionRows = attributionError ? [] : (attributionRows || []);
+      const staffIds = [...new Set(safeAttributionRows.map((row: any) => row.staff_user_id).filter(Boolean))];
+      let staffProfiles: any[] = [];
+      if (staffIds.length) {
+        const { data: profileRows, error: profileError } = await supabase.from('profiles').select('id, full_name').in('id', staffIds);
+        if (profileError) throw profileError;
+        staffProfiles = profileRows || [];
+      }
+      const staffNames = new Map(staffProfiles.map((profile: any) => [profile.id, profile.full_name || 'Staff member']));
+      setSalesAttribution(safeAttributionRows.map((row: any) => ({ ...row, staff_name: staffNames.get(row.staff_user_id) || 'Staff member' })));
+      if (canViewAll) {
+        const { data: closingRows, error: closingError } = await supabase
+          .from('daily_cash_closings')
+          .select('id, branch_id, staff_user_id, business_date, expected_cash, counted_cash, cash_difference, notes, created_at')
+          .eq('company_id', companyId).in('branch_id', reportBranchIds)
+          .gte('business_date', from).lte('business_date', to)
+          .order('business_date', { ascending: false });
+        if (closingError && !['42P01', 'PGRST205'].includes(String((closingError as any).code || ''))) throw closingError;
+        const safeClosings = closingError ? [] : (closingRows || []);
+        const closingStaffIds = [...new Set(safeClosings.map((row: any) => row.staff_user_id).filter(Boolean))];
+        let closingProfiles: any[] = [];
+        if (closingStaffIds.length) {
+          const { data: profileRows, error: profileError } = await supabase.from('profiles').select('id, full_name').in('id', closingStaffIds);
+          if (profileError) throw profileError;
+          closingProfiles = profileRows || [];
+        }
+        const closingNames = new Map(closingProfiles.map((profile: any) => [profile.id, profile.full_name || 'Staff member']));
+        setCashClosings(safeClosings.map((row: any) => ({
+          ...row,
+          staff_name: closingNames.get(row.staff_user_id) || 'Staff member',
+          branch_name: reportBranchNames.get(row.branch_id) || reportBranches.find(branch => branch.id === row.branch_id)?.branch_name || 'Shop',
+        })));
+      } else {
+        setCashClosings([]);
+      }
     } catch (err: any) {
       setError(err?.message || 'Unable to load reports.');
     }
@@ -576,11 +645,31 @@ export default function ReportsManager({ companyId, branchId, currency }: Props)
 
   useEffect(() => {
     loadReports();
-  }, [companyId, branchId, from, to]);
+  }, [companyId, branchId, canViewAll, from, to]);
 
   const validSales = sales.filter(s =>
     !['cancelled', 'void', 'draft'].includes(String(s.status || '').toLowerCase())
   );
+
+  const branchPerformance = useMemo(() => reportBranches.map(branch => {
+    const branchSales = validSales.filter(sale => sale.branch_id === branch.id);
+    const branchSaleIds = new Set(branchSales.map(sale => sale.id));
+    const branchItems = saleItems.filter(item => item.branch_id === branch.id && branchSaleIds.has(item.sale_id));
+    const revenue = branchSales.reduce((sum, sale) => sum + Math.max(0, Number(sale.subtotal || 0) - Number(sale.discount_amount || 0)), 0);
+    const cost = branchItems.reduce((sum, item) => sum + Number(item.quantity || 0) * Number(item.unit_cost || 0), 0);
+    const branchExpenses = expenses.filter(item => item.branch_id === branch.id).reduce((sum, item) => sum + Number(item.amount || 0), 0);
+    const branchPurchases = purchases.filter(item => item.branch_id === branch.id).reduce((sum, item) => sum + Number(item.total_amount || 0), 0);
+    const branchLosses = stockLossMovements.filter(item => item.branch_id === branch.id);
+    const damagedUnits = branchLosses.reduce((sum, item) => sum + Math.abs(Number(item.quantity_delta || 0)), 0);
+    const damagedValue = branchLosses.reduce((sum, item) => sum + Math.abs(Number(item.quantity_delta || 0)) * Number(item.unit_cost || 0), 0);
+    const damageReasons = ['BROKEN', 'DAMAGED', 'MISSING', 'OTHER'].map(reason => ({ reason, quantity: branchLosses.filter(item => String(item.notes || '').startsWith('[' + reason + ']')).reduce((sum, item) => sum + Math.abs(Number(item.quantity_delta || 0)), 0) })).filter(item => item.quantity > 0).map(item => `${item.reason.toLowerCase()}: ${item.quantity}`).join(' · ') || '—';
+    const recordedBy = [...new Set(branchLosses.map(item => { const match = String(item.notes || '').match(/Recorded by:\s*([^·]+)/i); return match?.[1]?.trim(); }).filter(Boolean))].join(', ') || '—';
+    const branchStock = inventory.filter(item => item.branch_id === branch.id);
+    const stockUnits = branchStock.reduce((sum, item) => sum + Number(item.quantity_on_hand || 0), 0);
+    const stockValue = branchStock.reduce((sum, item) => sum + Number(item.quantity_on_hand || 0) * Number(item.average_cost || 0), 0);
+    const profit = revenue - cost - branchExpenses - damagedValue;
+    return { ...branch, sales: branchSales.reduce((sum, sale) => sum + Number(sale.total_amount || 0), 0), purchases: branchPurchases, expenses: branchExpenses, profit, loss: Math.max(0, -profit), damagedUnits, damagedValue, damageReasons, recordedBy, stockUnits, stockValue };
+  }), [reportBranches, validSales, saleItems, expenses, purchases, inventory, stockLossMovements]);
 
   const totalSales = validSales.reduce(
     (sum, x) => sum + Number(x.total_amount || 0), 0
@@ -644,7 +733,8 @@ export default function ReportsManager({ companyId, branchId, currency }: Props)
   );
 
   const grossProfit = netSalesRevenue - costOfGoods;
-  const estimatedNetProfit = grossProfit - totalExpenses;
+  const totalStockLoss = stockLossMovements.reduce((sum, item) => sum + Math.abs(Number(item.quantity_delta || 0)) * Number(item.unit_cost || 0), 0);
+  const estimatedNetProfit = grossProfit - totalExpenses - totalStockLoss;
   const totalProfit = Math.max(0, estimatedNetProfit);
   const totalLoss = Math.max(0, -estimatedNetProfit);
 
@@ -839,6 +929,9 @@ export default function ReportsManager({ companyId, branchId, currency }: Props)
     'Purchases',
     'Expenses',
     'Inventory',
+    'Stock Loss',
+    'Staff Sales',
+    ...(canViewAll ? ['Cash Closing' as Tab] : []),
     'Outstanding',
   ];
 
@@ -851,6 +944,9 @@ export default function ReportsManager({ companyId, branchId, currency }: Props)
       Purchases: ['Purchases', 'खरिद'],
       Expenses: ['Expenses', 'खर्च'],
       Inventory: ['Inventory', 'मौज्दात'],
+      'Stock Loss': ['Stock Loss', 'स्टक नोक्सानी'],
+      'Staff Sales': ['Staff Sales', 'कर्मचारी बिक्री'],
+      'Cash Closing': ['Cash Closing', 'दैनिक नगद मिलान'],
       Outstanding: ['Outstanding', 'बाँकी रकम'],
     };
 
@@ -946,6 +1042,16 @@ export default function ReportsManager({ companyId, branchId, currency }: Props)
           Number(i.quantity_on_hand || 0) * Number(i.average_cost || 0),
           i.reorder_level,
         ]),
+      ]);
+    } else if (tab === 'Stock Loss') {
+      downloadCSV('stock-loss-history.csv', [
+        ['Date', 'Location', 'Product', 'SKU', 'Reason', 'Quantity', 'Unit Cost', 'Loss Value', 'Recorded By', 'Notes'],
+        ...stockLossMovements.map(m => {
+          const stock = inventory.find(i => i.product_id === m.product_id && i.branch_id === m.branch_id);
+          const reason = String(m.notes || '').match(/^\[(BROKEN|DAMAGED|MISSING|OTHER)\]/i)?.[1] || 'Other';
+          const staff = String(m.notes || '').match(/Recorded by:\s*([^·]+)/i)?.[1]?.trim() || 'Not recorded';
+          return [m.created_at, reportBranches.find(b => b.id === m.branch_id)?.branch_name || '—', stock?.products?.product_name || 'Unknown product', stock?.products?.sku || '', reason, Math.abs(Number(m.quantity_delta || 0)), Number(m.unit_cost || 0), Math.abs(Number(m.quantity_delta || 0)) * Number(m.unit_cost || 0), staff, m.notes || ''];
+        }),
       ]);
     } else {
       downloadCSV('business-report.csv', [
@@ -1202,6 +1308,34 @@ export default function ReportsManager({ companyId, branchId, currency }: Props)
         <>
           {tab === 'Overview' && (
             <>
+              {canViewAll && (
+                <section style={{ ...card, marginBottom: 16 }}>
+                  <h3 style={{ margin: '0 0 6px', fontSize: 17 }}>{tr('Location performance comparison', 'स्थानअनुसार व्यवसाय तुलना')}</h3>
+                  <p style={{ margin: '0 0 14px', color: '#8490a3', fontSize: 12 }}>{tr('Sales, purchases, expenses, estimated profit/loss and current stock by active location.', 'सक्रिय स्थानअनुसार बिक्री, खरिद, खर्च, अनुमानित नाफा/घाटा र हालको मौज्दात।')}</p>
+                  <div style={{ overflowX: 'auto' }}>
+                    <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 760, fontSize: 12 }}>
+                      <thead><tr>{['Location', 'Sales', 'Purchases', 'Expenses', 'Damaged / Lost Units', 'Loss Value', 'Reason breakdown', 'Recorded by', 'Est. Profit / Loss', 'Stock Units', 'Stock Value'].map(label => <th key={label} style={th}>{tr(label, label)}</th>)}</tr></thead>
+                      <tbody>
+                        {branchPerformance.length === 0 ? <tr><td style={td} colSpan={11}>{tr('No active locations found.', 'कुनै सक्रिय स्थान भेटिएन।')}</td></tr> : branchPerformance.map(branch => <tr key={branch.id}>
+                          <td style={td}><strong>{branch.branch_name}</strong></td>
+                          <td style={td}>{money(branch.sales, currency, language)}</td>
+                          <td style={td}>{money(branch.purchases, currency, language)}</td>
+                          <td style={td}>{money(branch.expenses, currency, language)}</td>
+                          <td style={td}>{branch.damagedUnits.toLocaleString(dateLocale)}</td>
+                          <td style={td}>{money(branch.damagedValue, currency, language)}</td>
+                          <td style={td}>{branch.damageReasons}</td>
+                          <td style={td}>{branch.recordedBy}</td>
+                          <td style={{ ...td, color: branch.profit >= 0 ? '#059669' : '#dc2626', fontWeight: 700 }}>{branch.profit >= 0 ? money(branch.profit, currency, language) : money(branch.loss, currency, language) + ' ' + tr('loss', 'घाटा')}</td>
+                          <td style={td}>{branch.stockUnits.toLocaleString(dateLocale)}</td>
+                          <td style={td}>{money(branch.stockValue, currency, language)}</td>
+                        </tr>)}
+                      </tbody>
+                    </table>
+                  </div>
+                  <small style={{ display: 'block', marginTop: 10, color: '#8490a3' }}>{tr('Profit/loss is an estimate: net sales revenue less recorded item cost, expenses and damaged/lost stock at recorded unit cost. Purchases are shown separately and are not subtracted again.', 'नाफा/घाटा अनुमानित हो: खुद बिक्री रकमबाट सामानको रेकर्ड लागत र खर्च घटाइएको हो। खरिद छुट्टै देखाइएको छ र फेरि घटाइएको छैन।')}</small>
+                </section>
+              )}
+
               <div style={{
                 display: 'grid',
                 gridTemplateColumns: 'repeat(auto-fit,minmax(205px,1fr))',
@@ -1998,6 +2132,105 @@ export default function ReportsManager({ companyId, branchId, currency }: Props)
                         </td>
                       </tr>
                     ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {tab === 'Cash Closing' && canViewAll && (() => {
+            const expected = cashClosings.reduce((sum, row) => sum + Number(row.expected_cash || 0), 0);
+            const counted = cashClosings.reduce((sum, row) => sum + Number(row.counted_cash || 0), 0);
+            const difference = cashClosings.reduce((sum, row) => sum + Number(row.cash_difference || 0), 0);
+            const exportRows = [
+              ['Date', 'Location', 'Staff', 'Expected cash', 'Counted cash', 'Difference', 'Notes'],
+              ...cashClosings.map(row => [row.business_date, row.branch_name, row.staff_name, row.expected_cash, row.counted_cash, row.cash_difference, row.notes || '']),
+            ];
+            return <section style={card}>
+              <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:12,flexWrap:'wrap'}}>
+                <div><h3 style={{margin:'0 0 5px'}}>{tr('Staff cash reconciliation','कर्मचारी नगद मिलान')}</h3><p style={{margin:0,color:'#8490a3',fontSize:12}}>{tr('Compare submitted cash counts against recorded cash sales for each shop and staff member.','प्रत्येक पसल र कर्मचारीको गनेको नगदलाई रेकर्ड भएको नगद बिक्रीसँग तुलना गर्नुहोस्।')}</p></div>
+                <button style={buttonStyle(false)} onClick={()=>downloadCSV('staff-cash-closing.csv',exportRows)}>{tr('Export CSV','CSV डाउनलोड')}</button>
+              </div>
+              <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(170px,1fr))',gap:12,margin:'18px 0'}}>
+                <div style={{...card,boxShadow:'none'}}><div style={{color:'#718096',fontSize:12}}>{tr('Expected cash','अपेक्षित नगद')}</div><strong>{money(expected,currency,language)}</strong></div>
+                <div style={{...card,boxShadow:'none'}}><div style={{color:'#718096',fontSize:12}}>{tr('Counted cash','गनेको नगद')}</div><strong>{money(counted,currency,language)}</strong></div>
+                <div style={{...card,boxShadow:'none'}}><div style={{color:'#718096',fontSize:12}}>{tr('Net difference','कुल फरक')}</div><strong style={{color:difference<0?'#dc2626':'#15803d'}}>{money(difference,currency,language)}</strong></div>
+              </div>
+              <div style={{overflowX:'auto'}}><table style={{width:'100%',borderCollapse:'collapse',minWidth:780,fontSize:13}}>
+                <thead><tr>{['Date','Location','Staff member','Expected','Counted','Difference','Notes'].map(label=><th key={label} style={th}>{label}</th>)}</tr></thead>
+                <tbody>{cashClosings.map(row=><tr key={row.id}>
+                  <td style={td}>{row.business_date}</td><td style={td}>{row.branch_name}</td><td style={td}>{row.staff_name}</td>
+                  <td style={td}>{money(Number(row.expected_cash||0),currency,language)}</td><td style={td}>{money(Number(row.counted_cash||0),currency,language)}</td>
+                  <td style={{...td,color:Number(row.cash_difference)<0?'#dc2626':'#15803d',fontWeight:700}}>{money(Number(row.cash_difference||0),currency,language)}</td><td style={{...td,whiteSpace:'normal',minWidth:140}}>{row.notes||'—'}</td>
+                </tr>)}
+                {!cashClosings.length&&<tr><td style={td} colSpan={7}>{tr('No cash closings found for this period. Staff must submit their daily closing first.','यस अवधिमा नगद मिलान भेटिएन। कर्मचारीले पहिले दैनिक मिलान बुझाउनुपर्छ।')}</td></tr>}</tbody>
+              </table></div>
+            </section>;
+          })()}
+
+          {tab === 'Staff Sales' && (() => {
+            const saleById = new Map(validSales.map(sale => [sale.id, sale]));
+            const groups = new Map<string, any>();
+            salesAttribution.forEach(item => {
+              const sale = saleById.get(item.sale_id);
+              if (!sale) return;
+              const key = item.branch_id + ':' + item.staff_user_id;
+              if (!groups.has(key)) groups.set(key, { location: reportBranches.find(b => b.id === item.branch_id)?.branch_name || tr('Current location', 'हालको स्थान'), staff: item.staff_name, count: 0, amount: 0, received: 0, due: 0 });
+              const group = groups.get(key);
+              group.count += 1; group.amount += Number(sale.total_amount || 0);
+              group.received += Number(sale.paid_amount || 0); group.due += Number(sale.due_amount || 0);
+            });
+            const summary = [...groups.values()].sort((a, b) => b.amount - a.amount);
+            return <div style={card}>
+              <h3 style={{ marginTop: 0 }}>{tr('Staff Sales Performance', 'कर्मचारी बिक्री प्रदर्शन')}</h3>
+              <p style={{ color: '#8490a3', fontSize: 12 }}>{tr('Bills are credited to the signed-in staff member who created them. Older sales are not included.', 'बिल बनाउने लगइन कर्मचारीको नाममा बिक्री गणना हुन्छ। पुराना बिल समावेश छैनन्।')}</p>
+              <div style={{ overflowX: 'auto' }}><table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 700, fontSize: 13 }}>
+                <thead><tr>{['Location', 'Staff member', 'Bills', 'Sales', 'Received', 'Due'].map(h => <th key={h} style={th}>{h}</th>)}</tr></thead>
+                <tbody>{!summary.length ? <tr><td style={td} colSpan={6}>{tr('No staff sales recorded for this period. Apply the new database migration first.', 'यस अवधिमा कर्मचारी बिक्री रेकर्ड छैन। पहिले नयाँ डाटाबेस माइग्रेसन लागू गर्नुहोस्।')}</td></tr> : summary.map((item, index) => <tr key={item.location + item.staff + index}>
+                  <td style={td}>{item.location}</td><td style={td}>{item.staff}</td><td style={td}>{item.count}</td><td style={td}>{money(item.amount, currency, language)}</td><td style={td}>{money(item.received, currency, language)}</td><td style={td}>{money(item.due, currency, language)}</td>
+                </tr>)}</tbody>
+              </table></div>
+            </div>;
+          })()}
+
+          {tab === 'Stock Loss' && (
+            <div style={card}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+                <div>
+                  <h3 style={{ margin: 0 }}>{tr('Stock Loss History', 'स्टक नोक्सानी इतिहास')}</h3>
+                  <p style={{ margin: '6px 0 0', color: '#8490a3', fontSize: 12 }}>
+                    {tr('Broken, damaged and missing stock recorded in the selected date range.', 'छानिएको मितिमा रेकर्ड भएका फुटेका, बिग्रेका र हराएका सामान।')}
+                  </p>
+                </div>
+                <strong style={{ color: '#dc2626' }}>
+                  {money(stockLossMovements.reduce((sum, m) => sum + Math.abs(Number(m.quantity_delta || 0)) * Number(m.unit_cost || 0), 0), currency, language)}
+                </strong>
+              </div>
+              <div style={{ overflowX: 'auto', marginTop: 16 }}>
+                <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 900, fontSize: 13 }}>
+                  <thead><tr>
+                    {['Date', 'Location', 'Product', 'Reason', 'Quantity', 'Loss Value', 'Recorded By'].map(h => <th key={h} style={th}>{tr(h, h === 'Date' ? 'मिति' : h === 'Location' ? 'स्थान' : h === 'Product' ? 'सामान' : h === 'Reason' ? 'कारण' : h === 'Quantity' ? 'परिमाण' : h === 'Loss Value' ? 'नोक्सानी रकम' : 'रेकर्ड गर्ने')}</th>)}
+                  </tr></thead>
+                  <tbody>
+                    {stockLossMovements.length === 0 ? (
+                      <tr><td style={td} colSpan={7}>{tr('No stock losses recorded in this period.', 'यस अवधिमा स्टक नोक्सानी रेकर्ड छैन।')}</td></tr>
+                    ) : stockLossMovements.map(m => {
+                      const stock = inventory.find(i => i.product_id === m.product_id && i.branch_id === m.branch_id);
+                      const reason = String(m.notes || '').match(/^\[(BROKEN|DAMAGED|MISSING|OTHER)\]/i)?.[1] || 'Other';
+                      const staff = String(m.notes || '').match(/Recorded by:\s*([^·]+)/i)?.[1]?.trim() || 'Not recorded';
+                      const branchName = reportBranches.find(b => b.id === m.branch_id)?.branch_name || tr('Current location', 'हालको स्थान');
+                      const qty = Math.abs(Number(m.quantity_delta || 0));
+                      const loss = qty * Number(m.unit_cost || 0);
+                      return <tr key={m.id}>
+                        <td style={td}>{new Date(m.created_at).toLocaleString(dateLocale)}</td>
+                        <td style={td}>{branchName}</td>
+                        <td style={td}>{stock?.products?.product_name || tr('Product', 'सामान')}<div style={{ color: '#8490a3', fontSize: 11 }}>{stock?.products?.sku || ''}</div></td>
+                        <td style={td}><span style={{ padding: '4px 8px', borderRadius: 8, background: reason === 'BROKEN' || reason === 'MISSING' ? '#fee2e2' : '#fff7ed', color: '#b91c1c', fontWeight: 700 }}>{reason.toLowerCase()}</span></td>
+                        <td style={td}>{qty.toLocaleString(dateLocale)}</td>
+                        <td style={td}>{money(loss, currency, language)}</td>
+                        <td style={td}>{staff}</td>
+                      </tr>;
+                    })}
                   </tbody>
                 </table>
               </div>

@@ -134,6 +134,7 @@ export default function SuppliersPurchases({
   const [paidAmount, setPaidAmount] = useState('0');
   const [paymentMethod, setPaymentMethod] = useState('cash');
   const [purchaseNotes, setPurchaseNotes] = useState('');
+  const [landedCosts, setLandedCosts] = useState({ freight: '0', customs: '0', clearance: '0', localTransport: '0', other: '0' });
 
   const [lines, setLines] = useState<PurchaseLine[]>([
     {
@@ -231,6 +232,8 @@ export default function SuppliersPurchases({
     [suppliers, search]
   );
 
+const landedCostTotal = Object.values(landedCosts).reduce((sum, value) => sum + Math.max(0, Number(value) || 0), 0);
+
   const purchaseTotal = useMemo(
     () =>
       lines.reduce((sum, line) => {
@@ -239,9 +242,13 @@ export default function SuppliersPurchases({
         const discount = Number(line.discount_amount) || 0;
         const tax = Number(line.tax_amount) || 0;
         return sum + quantity * cost - discount + tax;
-      }, 0),
-    [lines]
+      }, 0) + landedCostTotal,
+    [lines, landedCostTotal]
   );
+
+
+  const purchaseQuantity = lines.reduce((sum, line) => sum + Math.max(0, Number(line.quantity) || 0), 0);
+  const landedCostPerUnit = purchaseQuantity > 0 ? landedCostTotal / purchaseQuantity : 0;
 
   const totalDue = purchases.reduce(
     (sum, purchase) => sum + Number(purchase.due_amount || 0),
@@ -402,10 +409,12 @@ export default function SuppliersPurchases({
 
     setSaving(true);
 
+    const validQuantity = validLines.reduce((sum, line) => sum + Number(line.quantity), 0);
+    const perUnitLandedCost = validQuantity > 0 ? landedCostTotal / validQuantity : 0;
     const items = validLines.map((line) => ({
       product_id: line.product_id,
       quantity: Number(line.quantity),
-      unit_cost: Number(line.unit_cost),
+      unit_cost: Number(line.unit_cost) + perUnitLandedCost,
       discount_amount: Number(line.discount_amount) || 0,
       tax_amount: Number(line.tax_amount) || 0,
     }));
@@ -443,6 +452,7 @@ export default function SuppliersPurchases({
       setInvoiceNumber('');
       setPaidAmount('0');
       setPurchaseNotes('');
+      setLandedCosts({ freight: '0', customs: '0', clearance: '0', localTransport: '0', other: '0' });
       setLines([
         {
           product_id: '',
@@ -974,6 +984,29 @@ export default function SuppliersPurchases({
               >
                 + {tr('Add Another Product', 'अर्को उत्पादन थप्नुहोस्')}
               </button>
+
+              <section style={{ marginTop: 18, padding: 14, border: '1px solid #bbf7d0', borderRadius: 12, background: '#f0fdf4' }}>
+                <h4 style={{ margin: '0 0 6px', color: '#166534' }}>{tr('China Import & Landed Costs', 'चीनबाट आयात तथा वास्तविक लागत')}</h4>
+                <p style={{ margin: '0 0 12px', color: '#4b5563', fontSize: 13 }}>{tr('Enter additional shipment charges in the shop currency. They are allocated by total quantity and added to each item’s inventory cost.', 'थप ढुवानी खर्च पसलको मुद्रामा लेख्नुहोस्। यी खर्च कुल परिमाणअनुसार बाँडेर प्रत्येक सामानको स्टक लागतमा थपिन्छन्।')}</p>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(150px,1fr))', gap: 10 }}>
+                  {([
+                    ['freight', 'International freight', 'अन्तर्राष्ट्रिय ढुवानी'],
+                    ['customs', 'Customs duty', 'भन्सार'],
+                    ['clearance', 'Customs clearance', 'भन्सार क्लियरेन्स'],
+                    ['localTransport', 'Nepal transport', 'नेपालभित्र ढुवानी'],
+                    ['other', 'Other import costs', 'अन्य आयात खर्च'],
+                  ] as const).map(([key, en, np]) => (
+                    <label key={key} style={{ fontSize: 13, fontWeight: 600 }}>
+                      {tr(en, np)}
+                      <input style={{ ...inputStyle, marginTop: 5 }} type="number" min="0" step="0.01" value={landedCosts[key]} onChange={(e) => setLandedCosts(current => ({ ...current, [key]: e.target.value }))} />
+                    </label>
+                  ))}
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginTop: 12, fontSize: 13 }}>
+                  <span>{tr('Total landed charges:', 'कुल आयात खर्च:')} <strong>{money(landedCostTotal)}</strong></span>
+                  <span>{tr('Extra cost per unit:', 'प्रति सामान थप लागत:')} <strong>{money(landedCostPerUnit)}</strong></span>
+                </div>
+              </section>
 
               <div
                 style={{

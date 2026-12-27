@@ -5,6 +5,8 @@ import { useEffect, useState, type FormEvent, type CSSProperties } from 'react';
 import WholesaleManager from './WholesaleManager';
 import CustomersManager from './CustomersManager';
 import InventoryManager from './InventoryManager';
+import WarehouseManager from './WarehouseManager';
+import BagSerialManager from './BagSerialManager';
 import ExpensesManager from './ExpensesManager';
 import WholesaleQuotes from './WholesaleQuotes';
 import ReportsManager from './ReportsManager';
@@ -15,6 +17,9 @@ import WholesaleOrders from './WholesaleOrders';
 import PlatformOwnerDashboard from './PlatformOwnerDashboard';
 import ShopProfileSettings from './ShopProfileSettings';
 import ShopStaffManager from './ShopStaffManager';
+import StaffEarningsManager, { StaffNotificationBell } from './StaffEarningsManager';
+import StaffAttendanceManager from './StaffAttendanceManager';
+import OwnerControlCenter, { OwnerNotificationBell } from './OwnerControlCenter';
 import { supabase } from './supabase';
 import { useLanguage } from './i18n';
 
@@ -47,9 +52,12 @@ type TranslationKey = Parameters<
 
 const menu = [
   { name: 'Dashboard', icon: '⌂', group: 'OVERVIEW' },
+  { name: 'Owner Control Center', icon: '✦', group: 'OVERVIEW' },
   { name: 'Products', icon: '▣', group: 'MANAGEMENT' },
   { name: 'Categories', icon: '▦', group: 'MANAGEMENT' },
   { name: 'Inventory', icon: '▤', group: 'MANAGEMENT' },
+  { name: 'Warehouse & Imports', icon: '🚚', group: 'MANAGEMENT' },
+  { name: 'Bag Barcodes', icon: '▥', group: 'MANAGEMENT' },
   { name: 'Sales', icon: '↗', group: 'TRANSACTIONS' },
   { name: 'Quotes', icon: '📄', group: 'TRANSACTIONS' },
   { name: 'Sales Orders', icon: '📦', group: 'TRANSACTIONS' },
@@ -61,6 +69,8 @@ const menu = [
   { name: 'Business Management', icon: '🏢', group: 'SYSTEM' },
   { name: 'Shop Profile', icon: '🏪', group: 'SYSTEM' },
   { name: 'Staff & Permissions', icon: '♙', group: 'SYSTEM' },
+  { name: 'Staff Earnings', icon: '₹', group: 'FINANCE' },
+  { name: 'Attendance', icon: '◷', group: 'PEOPLE' },
   { name: 'Settings', icon: '⚙', group: 'SYSTEM' },
 ];
 
@@ -84,16 +94,19 @@ const groupTranslationKeys: Record<string, TranslationKey> = {
 };
 
 function canAccessMenuItem(name: string, role: string, permissions: string[]) {
+  if (name === 'Owner Control Center') return role === 'owner';
   if (role === 'owner' || name === 'Dashboard') return true;
   const required: Record<string, string[]> = {
     Products: ['products.manage'], Categories: ['products.manage'],
-    Inventory: ['inventory.manage'], Sales: ['sales.create', 'sales.manage'],
+    Inventory: ['inventory.manage'], 'Warehouse & Imports': ['inventory.manage', 'purchases.manage'], 'Bag Barcodes': ['inventory.manage'], Sales: ['sales.create', 'sales.manage'],
     Quotes: ['sales.create', 'sales.manage'], 'Sales Orders': ['sales.create', 'sales.manage'],
     Purchases: ['purchases.manage'], Customers: ['customers.manage'],
-    Suppliers: ['suppliers.manage'], Expenses: ['expenses.manage'],
+    Suppliers: ['suppliers.manage'], Expenses: ['expenses.manage', 'expenses.submit'],
     Reports: ['reports.view'], 'Business Management': ['sales.create', 'sales.manage'],
     'Shop Profile': ['settings.manage'], Settings: ['settings.manage'],
     'Staff & Permissions': [],
+    'Staff Earnings': [],
+    Attendance: ['attendance.view', 'attendance.manage'],
   };
   return (required[name] ?? []).some(permission => permissions.includes(permission));
 }
@@ -116,8 +129,35 @@ export default function App() {
     customers: 0,
   });
 
-  const [page, setPage] = useState('Dashboard');
+  const [page, setPage] = useState(() => {
+    try { return sessionStorage.getItem('ladybug-active-page') || 'Dashboard'; }
+    catch { return 'Dashboard'; }
+  });
+  const [pageHistory, setPageHistory] = useState<string[]>(() => {
+    try { return JSON.parse(sessionStorage.getItem('ladybug-page-history') || '[]') as string[]; }
+    catch { return []; }
+  });
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  function navigateToPage(nextPage: string) {
+    if (nextPage === page) { setMobileMenuOpen(false); return; }
+    setPageHistory(current => [...current, page]);
+    setPage(nextPage);
+    setMobileMenuOpen(false);
+  }
+
+  function goBack() {
+    const previous = pageHistory[pageHistory.length - 1] || 'Dashboard';
+    setPageHistory(current => current.slice(0, -1));
+    setPage(previous);
+  }
+
+  useEffect(() => {
+    try {
+      sessionStorage.setItem('ladybug-active-page', page);
+      sessionStorage.setItem('ladybug-page-history', JSON.stringify(pageHistory));
+    } catch { /* Session storage may be unavailable in restricted browser modes. */ }
+  }, [page, pageHistory]);
 
 const [layoutMode, setLayoutMode] = useState<'auto' | 'mobile' | 'desktop'>(
   () => (localStorage.getItem('drg-layout') as 'auto' | 'mobile' | 'desktop') || 'auto'
@@ -131,11 +171,11 @@ useEffect(() => {
   const [loadingWorkspace, setLoadingWorkspace] = useState(true);
 
   const [theme, setTheme] = useState<ThemeMode>(
-    () => (localStorage.getItem('drg-theme') as ThemeMode) || 'light'
+    () => (localStorage.getItem('drg-theme') as ThemeMode) || 'dark'
   );
 
   const [accent, setAccent] = useState(
-    () => localStorage.getItem('drg-accent') || '#7655E8'
+    () => localStorage.getItem('drg-accent') || '#15945B'
   );
 
   const [font, setFont] = useState<FontChoice>(
@@ -148,16 +188,20 @@ useEffect(() => {
     localStorage.setItem('drg-font', font);
   }, [theme, accent, font]);
 
-  async function loadWorkspace(userId: string, selectedCompanyId?: string) {
+  async function loadWorkspace(userId: string, selectedCompanyId?: string, selectedBranchId?: string) {
     setError('');
     setLoadingWorkspace(true);
     setCurrentUserId(userId);
 
     try {
       const { data: ownerFlag, error: ownerCheckError } = await supabase.rpc('is_platform_owner');
-      if (ownerCheckError) throw ownerCheckError;
-      const platformOwner = ownerFlag === true;
+      if (ownerCheckError) throw ownerCheckError;      const platformOwner = ownerFlag === true;
       setIsPlatformOwner(platformOwner);
+      if (platformOwner && selectedCompanyId) {        try { localStorage.setItem('ladybug-selected-company:' + userId, selectedCompanyId); } catch { /* ignore */ }
+      }
+      if (!platformOwner) {
+        try { localStorage.removeItem('ladybug-selected-company:' + userId); } catch { /* ignore */ }
+      }
 
       if (platformOwner && !selectedCompanyId) {
         setWorkspace(null);
@@ -210,7 +254,9 @@ useEffect(() => {
         .eq('company_id', membership.company_id)
         .eq('is_active', true);
 
-      if (branchMembership?.branch_id) {
+      if (selectedBranchId && (platformOwner || membership.role === 'owner')) {
+        branchQuery = branchQuery.eq('id', selectedBranchId);
+      } else if (branchMembership?.branch_id) {
         branchQuery = branchQuery.eq('id', branchMembership.branch_id);
       } else {
         branchQuery = branchQuery.eq('is_head_office', true);
@@ -255,12 +301,16 @@ useEffect(() => {
       ];
 
       const results = await Promise.all(
-        tables.map((table) =>
-          supabase
+        tables.map((table) => {
+          let query = supabase
             .from(table)
             .select('id', { count: 'exact', head: true })
-            .eq('company_id', company.id)
-        )
+            .eq('company_id', company.id);
+          if (table === 'products' || table === 'product_categories') {
+            query = query.eq('is_active', true);
+          }
+          return query;
+        })
       );
 
       const failed = results.find((result) => result.error);
@@ -301,7 +351,9 @@ useEffect(() => {
       if (data.session) {
         setUserEmail(data.session.user.email ?? '');
         setCurrentUserId(data.session.user.id);
-        loadWorkspace(data.session.user.id);
+        let savedCompanyId: string | undefined;
+        try { savedCompanyId = localStorage.getItem('ladybug-selected-company:' + data.session.user.id) || undefined; } catch { /* ignore */ }
+        loadWorkspace(data.session.user.id, savedCompanyId);
       } else {
         setLoadingWorkspace(false);
       }
@@ -314,10 +366,14 @@ useEffect(() => {
         if (event === 'SIGNED_IN' && session) {
           setUserEmail(session.user.email ?? '');
           setCurrentUserId(session.user.id);
-          loadWorkspace(session.user.id);
+          window.setTimeout(() => {
+            let savedCompanyId: string | undefined;
+            try { savedCompanyId = localStorage.getItem('ladybug-selected-company:' + session.user.id) || undefined; } catch { /* ignore */ }
+            void loadWorkspace(session.user.id, savedCompanyId);
+          }, 0);
         }
 
-        if (event === 'SIGNED_OUT' || !session) {
+        if (event === 'SIGNED_OUT' || (!session && event === 'INITIAL_SESSION')) {
           setWorkspace(null);
           setIsPlatformOwner(false);
           setCurrentUserId('');
@@ -338,11 +394,9 @@ useEffect(() => {
 
     setLoading(true);
     setError('');
-
     const { data, error } = await supabase.auth.signInWithPassword({
       email,
-      password,
-    });
+      password,    });
 
     setLoading(false);
 
@@ -354,7 +408,7 @@ useEffect(() => {
     if (data.user) {
       setUserEmail(data.user.email ?? email);
       setCurrentUserId(data.user.id);
-      await loadWorkspace(data.user.id);
+      // The auth-state listener loads the workspace after Supabase releases its auth lock.
     }
   }
 
@@ -366,13 +420,19 @@ useEffect(() => {
     setCurrentUserId('');
     setUserEmail('');
     setPage('Dashboard');
+    setPageHistory([]);
+    try {
+      localStorage.removeItem('ladybug-selected-company:' + currentUserId);
+      sessionStorage.removeItem('ladybug-active-page');
+      sessionStorage.removeItem('ladybug-page-history');
+    } catch { /* ignore */ }
   }
 
   if (loadingWorkspace && !workspace) {
     return (
       <div className="drg-loading-screen">
-        <img className="drg-loading-logo-image" src="/dr-global-logo.svg" alt="D.R Global Software Tech" />
-        <h2>D.R GLOBAL SOFTWARE TECH</h2>
+        <img className="drg-loading-logo-image" src="/ladybug-bags-logo.svg" alt="LADYBUG Bags Store" />
+        <h2>LADYBUG BAGS STORE</h2>
         <p>{t('preparingWorkspace')}</p>
         <div className="drg-loader-line">
           <span />
@@ -385,9 +445,11 @@ useEffect(() => {
     return (
       <PlatformOwnerDashboard
         userEmail={userEmail}
-        onOpenShop={(companyId) => {
-          setPage('Dashboard');
-          void loadWorkspace(currentUserId, companyId);
+        onOpenShop={(companyId, branchId, destinationPage = 'Dashboard') => {
+          try { localStorage.setItem('ladybug-selected-company:' + currentUserId, companyId); } catch { /* ignore */ }
+          setPageHistory([]);
+          setPage(destinationPage);
+          void loadWorkspace(currentUserId, companyId, branchId);
         }}
       />
     );
@@ -397,13 +459,13 @@ useEffect(() => {
     return (
       <div className="drg-login-page">
         <form onSubmit={handleLogin} className="drg-login-card">
-          <img className="drg-login-logo-image" src="/dr-global-logo.svg" alt="D.R Global Software Tech logo" />
+          <img className="drg-login-logo-image" src="/ladybug-bags-logo.svg" alt="LADYBUG Bags Store logo" />
 
           <div className="drg-eyebrow">
             {t('businessManagementSuite')}
           </div>
 
-          <h1>D.R Global Software Tech</h1>
+          <h1>LADYBUG Bags Store</h1>
 
           <p className="drg-login-subtitle">
             {t('loginSubtitle')}
@@ -444,7 +506,7 @@ useEffect(() => {
           </button>
 
           <p className="drg-login-footer">
-            {t('secureManagement')} · D.R Global Software Tech
+            {t('secureManagement')} · LADYBUG Bags Store
           </p>
         </form>
       </div>
@@ -468,7 +530,7 @@ useEffect(() => {
 
 <aside className={`drg-sidebar ${mobileMenuOpen ? 'mobile-open' : ''}`}>
         <div className="drg-brand">
-          <div className="drg-brand-logo">{workspace.logoUrl ? <img src={workspace.logoUrl} alt={workspace.companyName} /> : 'DR'}</div>
+          <div className="drg-brand-logo">{workspace.logoUrl ? <img src={workspace.logoUrl} alt={workspace.companyName} /> : 'LB'}</div>
 
           <div className="drg-brand-copy">
             <strong>{workspace.companyName}</strong>
@@ -508,8 +570,7 @@ useEffect(() => {
                 <button
                   key={item.name}
                   onClick={() => {
-                    setPage(item.name);
-                    setMobileMenuOpen(false);
+                    navigateToPage(item.name);
                   }}
                   className={`drg-nav-button ${
                     page === item.name ? 'active' : ''
@@ -530,9 +591,11 @@ useEffect(() => {
                          ? 'Quotes'
                          : item.name === 'Sales Orders'
                            ? 'Sales Orders'
-                           : t(item.name.toLowerCase() as TranslationKey)}
+                           : item.name === 'Owner Control Center'                             ? 'Owner Control Center'
+                             : item.name === 'Bag Barcodes'
+                               ? 'Bag Barcodes'
+                               : t(item.name.toLowerCase() as TranslationKey)}
                   </span>
-
                   {page === item.name && (
                     <span className="drg-nav-indicator" />
                   )}
@@ -547,6 +610,8 @@ useEffect(() => {
               className="drg-logout-button"
               onClick={() => {
                 setWorkspace(null);
+                try { localStorage.removeItem('ladybug-selected-company:' + currentUserId); } catch { /* ignore */ }
+                setPageHistory([]);
                 setPage('Dashboard');
                 setError('');
               }}
@@ -555,7 +620,7 @@ useEffect(() => {
             </button>
           )}
           <div className="drg-user-mini">
-            <div className="drg-avatar">DR</div>
+            <div className="drg-avatar">LB</div>
 
             <div className="drg-user-copy">
               <strong>{t('administrator')}</strong>
@@ -582,20 +647,27 @@ useEffect(() => {
 >
   {mobileMenuOpen ? '✕' : '☰'}
 </button>
-            <div className="drg-mobile-brand">{workspace.logoUrl ? <img src={workspace.logoUrl} alt={workspace.companyName} /> : "DR"}</div>
+            <div className="drg-mobile-brand">{workspace.logoUrl ? <img src={workspace.logoUrl} alt={workspace.companyName} /> : "LB"}</div>
 
+            {page !== 'Dashboard' && (
+              <button type="button" className="drg-page-back-button" onClick={goBack} aria-label="Go back to previous page">
+                <span aria-hidden="true">←</span><span>Back</span>
+              </button>
+            )}
             <div>
               <div className="drg-page-kicker">
                 {workspace.companyName} {t('workspace')}
               </div>
 
               <h2>
-                {page === 'Shop Profile' || page === 'Staff & Permissions' ? page : t(page.toLowerCase() as TranslationKey)}
+                {page === 'Shop Profile' || page === 'Staff & Permissions' || page === 'Staff Earnings' || page === 'Attendance' || page === 'Owner Control Center' || page === 'Bag Barcodes' || page === 'Deleted Items' ? page : t(page.toLowerCase() as TranslationKey)}
               </h2>
             </div>
           </div>
 
           <div className="drg-topbar-right">
+          {workspace.role === 'owner' && <OwnerNotificationBell companyId={workspace.companyId} ownerId={currentUserId} />}
+          {workspace.role !== 'owner' && <StaffNotificationBell companyId={workspace.companyId} staffId={currentUserId} />}
           <select
   className="drg-layout-select"
   value={layoutMode}
@@ -613,7 +685,7 @@ useEffect(() => {
 
             <button
               className="drg-theme-shortcut"
-              onClick={() => setPage('Settings')}
+              onClick={() => navigateToPage('Settings')}
               title={t('themeAppearance')}
             >
               ◐
@@ -633,12 +705,14 @@ useEffect(() => {
         </header>
 
         <section className="drg-content">
-          {page === 'Dashboard' ? (
+          {page === 'Owner Control Center' && workspace.role === 'owner' && workspace.companyName === 'LADYBUG Bags Store' ? (
+            <OwnerControlCenter companyId={workspace.companyId} currency={workspace.currency} ownerId={currentUserId} initialTab={page === 'Owner Control Center' ? 'personal' : 'overview'} />
+          ) : page === 'Dashboard' ? (
             <Dashboard
               workspace={workspace}
               counts={counts}
-              setPage={setPage}
-              t={t}
+              setPage={navigateToPage}
+              onSelectBranch={(branchId) => { void loadWorkspace(currentUserId, workspace.companyId, branchId); }}
             />
           ) : page === 'Products' || page === 'Categories' ? (
             <ProductManager
@@ -652,6 +726,15 @@ useEffect(() => {
               branchId={workspace.branchId}
               currency={workspace.currency}
             />
+          ) : page === 'Warehouse & Imports' ? (
+            <WarehouseManager
+              companyId={workspace.companyId}
+              branchId={workspace.branchId}
+              currency={workspace.currency}
+              canManage={workspace.role === 'owner'}
+            />
+          ) : page === 'Bag Barcodes' ? (
+            <BagSerialManager companyId={workspace.companyId} branchId={workspace.branchId} canProcessReturns={workspace.role==='owner'||(workspace.permissions.includes('sales.manage')&&workspace.permissions.includes('inventory.manage'))} />
           ) : page === 'Sales' ? (
             <SalesManager
               companyId={workspace.companyId}
@@ -681,12 +764,14 @@ useEffect(() => {
               companyId={workspace.companyId}
               branchId={workspace.branchId}
               currency={workspace.currency}
+              canManage={workspace.role === 'owner' || workspace.permissions.includes('expenses.manage')}
             />
           ) : page === 'Reports' ? (
             <ReportsManager
               companyId={workspace.companyId}
               branchId={workspace.branchId}
               currency={workspace.currency}
+              canViewAll={workspace.role === 'owner'}
             />
           ) : page === 'Suppliers' || page === 'Purchases' ? (
             <SuppliersPurchases
@@ -702,12 +787,14 @@ useEffect(() => {
                 currency={workspace.currency}
               />
           ) : page === 'Staff & Permissions' ? (
-            <ShopStaffManager companyId={workspace.companyId} />
+            <ShopStaffManager companyId={workspace.companyId} />          ) : page === 'Staff Earnings' ? (
+            <StaffEarningsManager companyId={workspace.companyId} currency={workspace.currency} role={workspace.role} canManage={workspace.permissions.includes("staff.finance.manage")} />
+          ) : page === 'Attendance' ? (
+            <StaffAttendanceManager companyId={workspace.companyId} branchId={workspace.branchId} branchName={workspace.branchName} canManage={workspace.role === 'owner' || workspace.permissions.includes('attendance.view') || workspace.permissions.includes('attendance.manage')} />
           ) : page === 'Shop Profile' ? (
             <ShopProfileSettings
               companyId={workspace.companyId}
-              onSaved={(updated) => { setWorkspace(current => current ? { ...current, companyName: updated.company_name, logoUrl: updated.logo_url || null, currency: updated.currency, defaultLanguage: updated.default_language === 'ne' ? 'ne' : 'en' } : current); setLanguage(updated.default_language === 'ne' ? 'ne' : 'en'); }}
-            />
+              onSaved={(updated) => { setWorkspace(current => current ? { ...current, companyName: updated.company_name, logoUrl: updated.logo_url || null, currency: updated.currency, defaultLanguage: updated.default_language === 'ne' ? 'ne' : 'en' } : current); setLanguage(updated.default_language === 'ne' ? 'ne' : 'en'); }}            />
           ) : page === 'Settings' ? (
             <ThemeSettings
               theme={theme}
@@ -747,223 +834,124 @@ function Dashboard({
   workspace,
   counts,
   setPage,
-  t,
+  onSelectBranch,
 }: {
   workspace: Workspace;
   counts: Counts;
   setPage: (page: string) => void;
-  t: (key: TranslationKey) => string;
+  onSelectBranch: (branchId: string) => void;
 }) {
-  const stats = [
-    {
-      label: t('totalProducts'),
-      value: counts.products,
-      icon: '▣',
-      color: 'purple',
-      note: t('productsCatalogue'),
-    },
-    {
-      label: t('categories'),
-      value: counts.categories,
-      icon: '▦',
-      color: 'blue',
-      note: t('organizedGroups'),
-    },
-    {
-      label: t('totalSales'),
-      value: counts.sales,
-      icon: '↗',
-      color: 'pink',
-      note: t('recordedSales'),
-    },
-    {
-      label: t('customers'),
-      value: counts.customers,
-      icon: '♙',
-      color: 'teal',
-      note: t('registeredCustomers'),
-    },
+  const [locations, setLocations] = useState<Array<{id:string;branchId:string;name:string;kind:'shop'|'warehouse';units:number;products:number}>>([]);
+  const [locationsLoading, setLocationsLoading] = useState(true);
+  const [locationError, setLocationError] = useState('');
+  useEffect(() => {
+    let cancelled=false;
+    (async()=>{setLocationsLoading(true);setLocationError('');try{
+      const [{data:branchRows,error:branchError},{data:warehouseRows,error:warehouseError},{data:branchStock,error:branchStockError},{data:warehouseStock,error:warehouseStockError}] = await Promise.all([
+        supabase.from('branches').select('id,branch_name,is_head_office').eq('company_id',workspace.companyId).eq('is_active',true).order('is_head_office',{ascending:false}),
+        supabase.from('warehouses').select('id,warehouse_name,branch_id').eq('company_id',workspace.companyId).eq('is_active',true),
+        supabase.from('branch_inventory').select('branch_id,product_id,quantity_on_hand').eq('company_id',workspace.companyId),
+        supabase.from('warehouse_inventory').select('warehouse_id,product_id,quantity_on_hand').eq('company_id',workspace.companyId)
+      ]);
+      const failed=branchError||warehouseError||branchStockError||warehouseStockError;if(failed)throw failed;
+      const rows:Array<{id:string;branchId:string;name:string;kind:'shop'|'warehouse';units:number;products:number}> = [];
+      const warehouseBranchIds=new Set((warehouseRows||[]).map((w:any)=>w.branch_id));
+      for(const b of branchRows||[]){if(warehouseBranchIds.has(b.id))continue;const stock=(branchStock||[]).filter((x:any)=>x.branch_id===b.id);rows.push({id:b.id,branchId:b.id,name:b.branch_name,kind:'shop',units:stock.reduce((n:number,x:any)=>n+Number(x.quantity_on_hand||0),0),products:new Set(stock.filter((x:any)=>Number(x.quantity_on_hand||0)>0).map((x:any)=>x.product_id)).size});}
+      for(const w of warehouseRows||[]){const stock=(warehouseStock||[]).filter((x:any)=>x.warehouse_id===w.id);rows.push({id:w.id,branchId:w.branch_id,name:w.warehouse_name,kind:'warehouse',units:stock.reduce((n:number,x:any)=>n+Number(x.quantity_on_hand||0),0),products:new Set(stock.filter((x:any)=>Number(x.quantity_on_hand||0)>0).map((x:any)=>x.product_id)).size});}
+      if(!cancelled)setLocations(rows);
+    }catch(e){if(!cancelled)setLocationError(e instanceof Error?e.message:'Could not load shop stock.');}finally{if(!cancelled)setLocationsLoading(false);}})();return()=>{cancelled=true;};
+  },[workspace.companyId]);
+  const shopCount=locations.filter(x=>x.kind==='shop').length;const warehouseCount=locations.filter(x=>x.kind==='warehouse').length;const totalLocationUnits=locations.reduce((n,x)=>n+x.units,0);
+  const tiles = [
+    { label: 'Products in catalogue', value: counts.products, icon: '▣', tone: 'green', hint: 'Your product list' },
+    { label: 'Recorded sales', value: counts.sales, icon: '↗', tone: 'mint', hint: 'Sales history' },
+    { label: 'Customers', value: counts.customers, icon: '♙', tone: 'gold', hint: 'Customer records' },
+    { label: 'Categories', value: counts.categories, icon: '▦', tone: 'slate', hint: 'Product groups' },
   ];
-
-  const quickActions = [
-    {
-      label: t('newSale'),
-      page: 'Sales',
-      icon: '＋',
-      color: 'purple',
-    },
-    {
-      label: t('addProduct'),
-      page: 'Products',
-      icon: '▣',
-      color: 'blue',
-    },
-    {
-      label: t('manageStock'),
-      page: 'Inventory',
-      icon: '▤',
-      color: 'orange',
-    },
-    {
-      label: t('addExpense'),
-      page: 'Expenses',
-      icon: '₹',
-      color: 'pink',
-    },
-  ];
-
   return (
-    <div className="drg-dashboard">
-      <div className="drg-welcome-banner">
-        <div className="drg-welcome-copy">
-          <span className="drg-welcome-tag">
-            {t('yourBusinessAtGlance')}
-          </span>
-
-          <h1>{t('welcomeBack')}</h1>
-
-          <p>
-            {workspace.companyName} overview. Keep your business moving forward.
-          </p>
-
-          <button
-            className="drg-welcome-button"
-            onClick={() => setPage('Reports')}
-          >
-            {t('exploreReports')} <span>→</span>
-          </button>
-        </div>
-
-        <div className="drg-welcome-art" aria-hidden="true">
-          <div className="drg-art-orbit orbit-one" />
-          <div className="drg-art-orbit orbit-two" />
-          <div className="drg-art-center">
-            {workspace.logoUrl ? <img src={workspace.logoUrl} alt={`${workspace.companyName} logo`} /> : <span>{workspace.companyName.slice(0, 2).toUpperCase()}</span>}
-          </div>
-          <span className="drg-art-star star-one">✦</span>
-          <span className="drg-art-star star-two">✧</span>
-          <span className="drg-art-star star-three">✦</span>
-        </div>
-      </div>
-
-      <div className="drg-section-heading">
-        <div>
-          <span className="drg-section-kicker">
-            {t('businessOverview')}
-          </span>
-
-          <h2>{t('workspaceSnapshot')}</h2>
-        </div>
-
-        <span className="drg-live-label">
-          <span className="drg-live-dot" />
-          {t('liveDatabaseCounts')}
-        </span>
-      </div>
-
-      <div className="drg-stat-grid">
-        {stats.map((stat) => (
-          <div
-            className={`drg-stat-card ${stat.color}`}
-            key={stat.label}
-          >
-            <div className="drg-stat-top">
-              <span>{stat.label}</span>
-              <span className="drg-stat-icon">{stat.icon}</span>
-            </div>
-
-            <strong className="drg-stat-value">
-              {stat.value.toLocaleString()}
-            </strong>
-
-            <small>{stat.note}</small>
-
-            <div className="drg-stat-decoration" />
-          </div>
-        ))}
-      </div>
-
-      <div className="drg-dashboard-columns">
-        <div className="drg-panel drg-quick-panel">
-          <div className="drg-panel-heading">
-            <div>
-              <span className="drg-section-kicker">
-                {t('getThingsDone')}
-              </span>
-
-              <h2>{t('quickActions')}</h2>
-            </div>
-
-            <span className="drg-heading-symbol">✦</span>
-          </div>
-
-          <div className="drg-quick-grid">
-            {quickActions.map((action) => (
-              <button
-                key={action.page}
-                className={`drg-quick-action ${action.color}`}
-                onClick={() => setPage(action.page)}
-              >
-                <span className="drg-quick-icon">
-                  {action.icon}
-                </span>
-
-                <strong>{action.label}</strong>
-
-                <span className="drg-quick-arrow">↗</span>
-              </button>
-            ))}
+    <div className="lb-home">
+      <section className="lb-hero">
+        <div className="lb-hero-copy">
+          <span className="lb-overline">OWNER WORKSPACE · NEPAL</span>
+          <h1>Your business.<br /><em>One clear view.</em></h1>
+          <p>Welcome to your new LADYBUG Bags Store dashboard. This is the central place to build and manage your business.</p>
+          <div className="lb-hero-actions">
+            <button onClick={() => setPage('Shop Profile')}>Set up business profile <span>↗</span></button>
           </div>
         </div>
-
-        <div className="drg-panel drg-workspace-panel">
-          <div className="drg-panel-heading">
-            <div>
-              <span className="drg-section-kicker">
-                {t('workspaceDetails')}
-              </span>
-
-              <h2>{t('businessInformation')}</h2>
-            </div>
-
-            <span className="drg-heading-symbol">⌂</span>
-          </div>
-
-          <div className="drg-info-list">
-            <div>
-              <span>{t('company')}</span>
-              <strong>{workspace.companyName}</strong>
-            </div>
-
-            <div>
-              <span>{t('branch')}</span>
-              <strong>{workspace.branchName}</strong>
-            </div>
-
-            <div>
-              <span>{t('yourRole')}</span>
-              <strong>{workspace.role}</strong>
-            </div>
-
-            <div>
-              <span>{t('currency')}</span>
-              <strong>{workspace.currency}</strong>
-            </div>
-          </div>
-
-          <button
-            className="drg-text-button"
-            onClick={() => setPage('Settings')}
-          >
-            {t('customizeWorkspace')} <span>→</span>
-          </button>
+        <div className="lb-hero-mark" aria-hidden="true">
+          <div className="lb-orbit lb-orbit-a" /><div className="lb-orbit lb-orbit-b" />
+          <div className="lb-mark-core">LB<span>✦</span></div>
+          <i className="lb-spark lb-spark-a">✦</i><i className="lb-spark lb-spark-b">✧</i>
         </div>
-      </div>
+        <div className="lb-hero-foot"><span className="lb-pulse" /> CENTRAL OWNER DASHBOARD <span>•</span> {workspace.currency}</div>
+      </section>
 
-      <div className="drg-dashboard-footer">
-        <span>✦ D.R GLOBAL BUSINESS SUITE</span>
-        <span>{t('manageSmarter')}</span>
-      </div>
+      <section className="lb-section-head">
+        <div><span className="lb-overline">LIVE WORKSPACE</span><h2>Business snapshot</h2></div>
+        <span className="lb-updated"><span className="lb-pulse" /> Connected to your database</span>
+      </section>
+      <section className="lb-metric-grid">
+        {tiles.map((tile) => <article className={`lb-metric lb-${tile.tone}`} key={tile.label}>
+          <div className="lb-metric-top"><span>{tile.label}</span><b>{tile.icon}</b></div>
+          <strong>{tile.value.toLocaleString()}</strong><small>{tile.hint}</small>
+        </article>)}
+      </section>
+
+      <section className="lb-section-head lb-next-head">
+        <div><span className="lb-overline">YOUR LOCATIONS</span><h2>Shops & stock overview</h2><p>One business · {shopCount} shop(s) · {warehouseCount} warehouse(s)</p></div>
+        <span className="lb-setup-note">{totalLocationUnits.toLocaleString()} units across all locations</span>
+      </section>
+      {locationError && <div className="drg-error">{locationError}</div>}
+      <section className="lb-location-grid">
+        {locationsLoading ? <article className="lb-location-empty">Loading shop and warehouse stock…</article> : locations.length===0 ? <article className="lb-location-empty">No active shops or warehouses found.</article> : locations.map(location => <article className="lb-location-card" key={location.id}>
+          <div className="lb-location-top"><span className="lb-location-icon">{location.kind==='warehouse'?'🚚':'🏪'}</span><span className="lb-location-type">{location.kind==='warehouse'?'WAREHOUSE':'SHOP'}</span></div>
+          <h3>{location.name}</h3>
+          <div className="lb-location-stats"><div><strong>{location.units.toLocaleString()}</strong><small>Stock units</small></div><div><strong>{location.products.toLocaleString()}</strong><small>Products stocked</small></div></div>
+          {location.kind==='warehouse' ? <button onClick={()=>{onSelectBranch(location.branchId);setPage('Warehouse & Imports');}}>Manage warehouse & transfers ↗</button> : <button onClick={()=>onSelectBranch(location.branchId)}>Open this shop ↗</button>}
+        </article>)}
+      </section>
+
+      <section className="lb-section-head lb-next-head">
+        <div><span className="lb-overline">OWNER WORKSPACE</span><h2>Manage your business</h2></div>
+        <span className="lb-setup-note">One business · all locations · one owner</span>
+      </section>
+      <section className="lb-action-grid">
+        <button className="lb-action-card lb-action-feature" onClick={() => setPage('Owner Control Center')}>
+          <span className="lb-action-icon">✦</span><span className="lb-card-label">FINANCE & OVERVIEW</span>
+          <strong>Owner Control Center</strong><p>Combined sales, stock value, expenses, profit/loss, branch performance and your separate personal finance.</p><b>Open owner dashboard ↗</b>
+        </button>
+        <button className="lb-action-card" onClick={() => setPage('Warehouse & Imports')}>
+          <span className="lb-action-icon">▤</span><span className="lb-card-label">CHINA IMPORTS</span>
+          <strong>Main warehouse</strong><p>Receive imported goods, record landed costs and transfer stock to shops.</p><b>Manage warehouse ↗</b>
+        </button>
+        <button className="lb-action-card" onClick={() => setPage('Business Management')}>
+          <span className="lb-action-icon">⌂</span><span className="lb-card-label">LOCATIONS & SETTINGS</span>
+          <strong>Business management</strong><p>Manage warehouse settings, business details and location-related setup.</p><b>Open management ↗</b>
+        </button>
+        <button className="lb-action-card" onClick={() => setPage('Products')}>
+          <span className="lb-action-icon">◇</span><span className="lb-card-label">CATALOGUE</span>
+          <strong>Products</strong><p>Add new bags, edit details, update prices and remove products.</p><b>Manage products ↗</b>
+        </button>
+        <button className="lb-action-card" onClick={() => setPage('Inventory')}>
+          <span className="lb-action-icon">▦</span><span className="lb-card-label">STOCK CONTROL</span>
+          <strong>Inventory</strong><p>Review shop stock, receive adjustments and track stock movements.</p><b>Manage inventory ↗</b>
+        </button>
+        <button className="lb-action-card" onClick={() => setPage('Sales')}>
+          <span className="lb-action-icon">↗</span><span className="lb-card-label">DAILY OPERATIONS</span>
+          <strong>Sales & POS</strong><p>Record sales, payments and customer purchases at your locations.</p><b>Open sales ↗</b>
+        </button>
+        <button className="lb-action-card" onClick={() => setPage('Expenses')}>
+          <span className="lb-action-icon">₹</span><span className="lb-card-label">BUSINESS FINANCE</span>
+          <strong>Expenses</strong><p>Record operating costs and keep business expenses up to date.</p><b>Manage expenses ↗</b>
+        </button>
+        <button className="lb-action-card" onClick={() => setPage('Reports')}>
+          <span className="lb-action-icon">▥</span><span className="lb-card-label">ANALYTICS</span>
+          <strong>Reports</strong><p>Review sales and business reports across your locations.</p><b>View reports ↗</b>
+        </button>
+      </section>
+      <section className="lb-owner-note"><span>PERSONAL POS</span><strong>Your private savings, income and personal expenses are kept separate from business cash.</strong><button onClick={() => setPage('Owner Control Center')}>Open personal finance ↗</button></section>
+      <footer className="lb-home-footer"><strong>LADYBUG</strong><span>BAGS STORE</span><i /> Owner-controlled business workspace</footer>
     </div>
   );
 }
@@ -997,8 +985,7 @@ function ThemeSettings({
         <p>{t('appearanceDescription')}</p>
       </div>
 
-      <div className="drg-panel drg-setting-card">
-        <div className="drg-panel-heading">
+      <div className="drg-panel drg-setting-card">        <div className="drg-panel-heading">
           <div>
             <h2>{t('language')}</h2>
 
@@ -1006,8 +993,7 @@ function ThemeSettings({
               {language === 'en'
                 ? 'Choose the language for your POS workspace.'
                 : 'आफ्नो POS कार्यस्थलको भाषा छान्नुहोस्।'}
-            </p>
-          </div>
+            </p>          </div>
         </div>
 
         <label className="drg-label" htmlFor="drg-language-select">
