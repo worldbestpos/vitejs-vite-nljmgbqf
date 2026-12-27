@@ -18,7 +18,7 @@ type Category = {
 
 type ProductColorOption = { id?: string; color_name: string; color_hex: string; is_available: boolean; location_type: 'branch' | 'warehouse'; location_id: string; quantity: string };
 type StockLocation = { id: string; label: string; type: 'branch' | 'warehouse' };
-type ColorStockRow = { color_option_id: string; location_type: 'branch' | 'warehouse'; branch_id: string | null; warehouse_id: string | null; quantity_on_hand: number };
+type ColorStockRow = { color_option_id: string; location_type: 'branch' | 'warehouse'; branch_id: string | null; warehouse_id: string | null; quantity_on_hand: number; low_stock_threshold?: number };
 
 type Product = {
   id: string;
@@ -142,6 +142,7 @@ export default function ProductManager({
         .from('products')
         .select('*')
         .eq('company_id', companyId)
+        .eq('is_active', true)
         .order('created_at', { ascending: false }),
       supabase
         .from('product_categories')
@@ -298,9 +299,10 @@ export default function ProductManager({
   }
 
   async function toggleProduct(p: Product) {
+    if (!window.confirm('Delete ' + p.product_name + '? It will be removed from active product lists. You can permanently delete it from Deleted Items if it has no linked history.')) return;
     const { error } = await supabase
       .from('products')
-      .update({ is_active: !p.is_active })
+      .update({ is_active: false })
       .eq('id', p.id)
       .eq('company_id', companyId);
 
@@ -308,9 +310,7 @@ export default function ProductManager({
       setError(error.message);
     } else {
       setMessage(
-        p.is_active
-          ? tr('Product deleted. You can restore it from Deleted Items.', 'सामान हटाइयो। हटाइएका वस्तुबाट फिर्ता ल्याउन सकिन्छ।')
-          : tr('Product restored.', 'सामान फिर्ता ल्याइयो।')
+        tr('Product deleted. It is now in Deleted Items.', 'सामान हटाइयो। अब हटाइएका वस्तुमा छ।')
       );
       await loadData();
     }
@@ -877,7 +877,7 @@ export default function ProductManager({
                           ?.name || tr('Uncategorized', 'श्रेणी छैन')}
                       </div>
                       <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', marginTop: 7 }}>
-                        {productColors.filter((color) => color.product_id === p.id).map((color) => <span key={color.id || color.color_name} title={color.color_name + (color.is_available ? ' — available' : ' — out of stock')} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '3px 7px', borderRadius: 20, border: '1px solid #e2e8f0', background: color.is_available ? '#effaf3' : '#fff1f0', color: color.is_available ? '#17643c' : '#b42318', fontSize: 11 }}><span style={{ width: 11, height: 11, borderRadius: '50%', background: color.color_hex, border: '1px solid #cbd5e1' }} />{color.color_name} · {color.is_available ? 'Available' : 'Out'}</span>)}
+                        {productColors.filter((color) => color.product_id === p.id).map((color) => { const stocks = colorStockRows.filter((s) => s.color_option_id === color.id); const totalQty = stocks.reduce((sum, s) => sum + Number(s.quantity_on_hand || 0), 0); return <span key={color.id || color.color_name} title={stocks.map((s) => { const loc = stockLocations.find((l) => l.id === (s.location_type === 'branch' ? s.branch_id : s.warehouse_id)); return (loc?.label || 'Location') + ': ' + s.quantity_on_hand; }).join(' · ') || 'No stock entered'} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '4px 8px', borderRadius: 20, border: '1px solid #e2e8f0', background: totalQty <= 5 ? '#fff1f0' : '#effaf3', color: totalQty <= 5 ? '#b42318' : '#17643c', fontSize: 11 }}><span style={{ width: 11, height: 11, borderRadius: '50%', background: color.color_hex, border: '1px solid #cbd5e1' }} />{color.color_name} · {totalQty} pcs{totalQty <= 5 ? ' · LOW' : ''}</span>; })}
                       </div>
                     </td>
 
@@ -901,9 +901,7 @@ export default function ProductManager({
                           color: p.is_active ? '#267342' : '#a15b28',
                         }}
                       >
-                        {p.is_active
-                          ? tr('Active', 'सक्रिय')
-                          : tr('Archived', 'अभिलेखमा')}
+                        {tr('Active', 'सक्रिय')}
                       </span>
                     </td>
 
@@ -927,9 +925,7 @@ export default function ProductManager({
                         }}
                         onClick={() => toggleProduct(p)}
                       >
-                        {p.is_active
-                          ? tr('Delete', 'हटाउनुहोस्')
-                          : tr('Restore', 'पुनः सक्रिय गर्नुहोस्')}
+                        {tr('Delete', 'हटाउनुहोस्')}
                       </button>
                     </td>
                   </tr>
