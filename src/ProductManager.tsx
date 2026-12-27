@@ -195,6 +195,7 @@ export default function ProductManager({
 
   async function saveProduct(e: FormEvent) {
     e.preventDefault();
+    if (busy) return;
     setBusy(true);
     setError('');
     setMessage('');
@@ -210,60 +211,97 @@ export default function ProductManager({
       unit: productForm.unit.trim() || 'pcs',
     };
 
-    if (
-      !payload.product_name ||
-      payload.purchase_price < 0 ||
-      payload.selling_price < 0 ||
-      !Number.isFinite(payload.purchase_price) ||
-      !Number.isFinite(payload.selling_price)
-    ) {
-      setError(
-        tr(
-          'Enter a product name and valid prices.',
-          'कृपया सामानको नाम र सही मूल्य प्रविष्ट गर्नुहोस्।'
-        )
-      );
+    if (!payload.product_name || payload.purchase_price < 0 || payload.selling_price < 0 ||
+      !Number.isFinite(payload.purchase_price) || !Number.isFinite(payload.selling_price)) {
+      setError(tr('Enter a product name and valid prices.', 'कृपया सामानको नाम र सही मूल्य प्रविष्ट गर्नुहोस्।'));
       setBusy(false);
       return;
     }
 
-    const result = editingId
-      ? await supabase.from('products').update(payload).eq('id', editingId).eq('company_id', companyId)
-      : await supabase.from('products').insert(payload).select('id').single();
-
-    if (result.error) {
-      setBusy(false);
-      setError(result.error.message);
-      return;
-    }
-    const savedProductId = editingId || (result.data as { id: string } | null)?.id;
-    if (!savedProductId) {
-      setBusy(false);
-      setError('Product saved, but its ID could not be confirmed. Please reopen and check it.');
-      return;
-    }
     const validColors = colorOptions.filter((color) => color.color_name.trim());
-    if (validColors.length) {
-      const colorSave = await supabase.from('product_color_options').upsert(validColors.map((color) => ({
-        ...(color.id ? { id: color.id } : {}), company_id: companyId, product_id: savedProductId, color_name: color.color_name.trim(),
-        color_hex: color.color_hex, is_available: color.is_available,
-      })), { onConflict: 'product_id,color_name' });
-      if (colorSave.error) {
-        setBusy(false);
-        setError('Product saved, but color options could not be saved: ' + colorSave.error.message);
-        return;
-      }
+    const normalizedColors = validColors.map((color) => color.color_name.trim().toLocaleLowerCase());
+    if (new Set(normalizedColors).size !== normalizedColors.length) {
+      setError('Each colour name must be unique within this product. Remove duplicate colour rows.');
+      setBusy(false);
+      return;
     }
-    setBusy(false);
 
-    setMessage('Product saved. Now choose a shop or warehouse and save stock separately for each colour.');
-    setEditingId(savedProductId);
-    await loadData();
-    const { data: savedColorRows } = await supabase.from('product_color_options').select('id,color_name').eq('company_id', companyId).eq('product_id', savedProductId);
-    setColorOptions(validColors.map((color) => ({
-      ...color,
-      id: savedColorRows?.find((saved: any) => saved.color_name.toLowerCase() === color.color_name.trim().toLowerCase())?.id,
-    })));
+    try {
+      let savedProductId = editingId;
+      let reusedExisting = false;
+
+      // Recover safely if an earlier attempt inserted the product but failed before colours were saved.
+      if (!savedProductId && payload.sku) {
+        const { data: skuMatch, error: skuLookupError } = await supabase
+          .from('products')
+          .select('id,product_name,is_active')
+          .eq('company_id', companyId)
+          .eq('sku', payload.sku)
+          .maybeSingle();
+        if (skuLookupError) throw skuLookupError;
+        if (skuMatch) {
+          if (!skuMatch.is_active) {
+            throw new Error('This SKU already belongs to a deleted product (' + skuMatch.product_name + '). Restore and edit that product, or use a different SKU.');
+          }
+          if (skuMatch.product_name.trim().toLocaleLowerCase() !== payload.product_name.toLocaleLowerCase()) {
+            throw new Error('SKU "' + payload.sku + '" is already used by "' + skuMatch.product_name + '". Use a unique SKU, or edit that existing product to add its colours.');
+          }
+          savedProductId = skuMatch.id;
+          reusedExisting = true;
+        }
+      }
+
+      let result: any;
+      if (savedProductId) {
+        result = await supabase.from('products').update(payload).eq('id', savedProductId).eq('company_id', companyId);
+      } else {
+        result = await supabase.from('products').insert(payload).select('id').single();
+      }
+      if (result.error) {
+        if (result.error.code === '23505' && String(result.error.message).includes('products_company_sku_uq')) {
+          throw new Error('This SKU is already registered in this business. Open the existing product and add the colours there; one SKU should have one product record with multiple colours.');
+        }
+        throw result.error;
+      }
+      savedProductId = savedProductId || result.data?.id;
+      if (!savedProductId) throw new Error('Product save could not be confirmed. Please reload the product list before trying again.');
+
+      let savedColorRows: { id: string; color_name: string }[] = [];
+      if (validColors.length) {
+        const colorSave = await supabase.from('product_color_options').upsert(validColors.map((color) => ({
+          ...(color.id ? { id: color.id } : {}),
+          company_id: companyId,
+          product_id: savedProductId,
+          color_name: color.color_name.trim(),
+          color_hex: color.color_hex || inferColorHex(color.color_name),
+          is_available: color.is_available,
+        })), { onConflict: 'product_id,color_name' }).select('id,color_name');
+        if (colorSave.error) throw new Error('Product saved, but colour options could not be saved: ' + colorSave.error.message);
+        savedColorRows = (colorSave.data || []) as { id: string; color_name: string }[];
+      }
+
+      // Attach returned database IDs directly to the editor rows. Stock saving no longer
+      // depends on React state being refreshed by loadData first.
+      const hydratedColors = validColors.map((color) => ({
+        ...color,
+        id: color.id || savedColorRows.find((saved) =>
+          saved.color_name.toLocaleLowerCase() === color.color_name.trim().toLocaleLowerCase()
+        )?.id,
+      }));
+      if (hydratedColors.some((color) => !color.id)) {
+        throw new Error('Product and colours were saved, but one colour ID could not be loaded. Please reopen this product and try saving its stock again.');
+      }
+
+      setEditingId(savedProductId);
+      setColorOptions(hydratedColors);
+      setMessage((reusedExisting ? 'Existing product found and updated. ' : 'Product saved. ') +
+        'All colours are registered. You can now save stock for each colour.');
+      await loadData();
+    } catch (err: any) {
+      setError(err?.message || 'Unable to save product. Please check the details and try again.');
+    } finally {
+      setBusy(false);
+    }
   }
 
   function inferColorHex(name: string) {
@@ -282,13 +320,13 @@ export default function ProductManager({
     if (!color.location_id) { setError('Choose the shop or warehouse for this colour stock.'); return; }
     const quantity = Number(color.quantity);
     if (!Number.isFinite(quantity) || quantity < 0) { setError('Enter a valid stock quantity (zero or more).'); return; }
-    const option = productColors.find((p) => p.product_id === editingId && p.color_name.toLowerCase() === color.color_name.trim().toLowerCase());
-    if (!option?.id) { setError('Save the product details first so this colour is registered.'); return; }
+    const optionId = color.id || productColors.find((p) => p.product_id === editingId && p.color_name.toLowerCase() === color.color_name.trim().toLowerCase())?.id;
+    if (!optionId) { setError('This colour has not been saved yet. Click Save Product first, then try Save stock again.'); return; }
     const location = stockLocations.find((l) => l.id === color.location_id);
     if (!location) { setError('Selected stock location is no longer available.'); return; }
     setSavingColorIndex(index); setError(''); setMessage('');
     const { error } = await supabase.rpc('pos_set_product_color_stock', {
-      p_company_id: companyId, p_product_id: editingId, p_color_option_id: option.id,
+      p_company_id: companyId, p_product_id: editingId, p_color_option_id: optionId,
       p_location_type: location.type, p_branch_id: location.type === 'branch' ? location.id : null,
       p_warehouse_id: location.type === 'warehouse' ? location.id : null, p_quantity: quantity,
     });
@@ -794,9 +832,9 @@ export default function ProductManager({
                       <span title={color.color_name || 'Colour preview'} style={{ width: 38, height: 38, borderRadius: 9, background: color.color_name.trim() ? detected : color.color_hex, border: '1px solid #cbd5e1', display: 'inline-block' }} />
                       <select aria-label="Stock location" value={color.location_id} style={field} onChange={(e) => setColorOptions(colorOptions.map((item, i) => i === index ? { ...item, location_id: e.target.value, location_type: stockLocations.find((l) => l.id === e.target.value)?.type || 'warehouse' } : item))}><option value="">Choose shop / warehouse</option>{stockLocations.map((loc) => <option key={loc.id} value={loc.id}>{loc.type === 'branch' ? 'Shop' : 'Warehouse'} — {loc.label}</option>)}</select>
                       <input aria-label="Colour stock quantity" type="number" min="0" step="1" placeholder="Quantity" value={color.quantity} style={field} onChange={(e) => setColorOptions(colorOptions.map((item, i) => i === index ? { ...item, quantity: e.target.value } : item))} />
-                      <button type="button" disabled={savingColorIndex === index || !editingId} style={{ ...button, padding: '9px 12px', background: !editingId ? '#cbd5e1' : '#17643c', color: 'white', whiteSpace: 'nowrap' }} onClick={() => void saveColorStock(index)}>{savingColorIndex === index ? 'Saving…' : 'Save stock'}</button>
+                      <button type="button" disabled={savingColorIndex === index || !editingId || !color.id} style={{ ...button, padding: '9px 12px', background: !editingId || !color.id ? '#cbd5e1' : '#17643c', color: 'white', whiteSpace: 'nowrap' }} onClick={() => void saveColorStock(index)}>{savingColorIndex === index ? 'Saving…' : 'Save stock'}</button>
                       <button type="button" aria-label="Remove colour" title="Remove colour" style={{ ...button, padding: 8, background: '#fff1f0', color: '#b42318' }} onClick={() => setColorOptions(colorOptions.filter((_, i) => i !== index))}>×</button>
-                      <div style={{ gridColumn: '1 / -1', fontSize: 12, color: '#64748b' }}>Current saved stock at selected location: <strong>{currentQty}</strong> pieces. Save the product first to enable each colour's stock button.</div>
+                      <div style={{ gridColumn: '1 / -1', fontSize: 12, color: '#64748b' }}>Current saved stock at selected location: <strong>{currentQty}</strong> pieces. Save Product first; then each saved colour's stock button becomes active.</div>
                     </div>;
                   })}
                 </div>
