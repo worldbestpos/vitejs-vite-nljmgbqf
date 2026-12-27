@@ -303,12 +303,16 @@ useEffect(() => {
       ];
 
       const results = await Promise.all(
-        tables.map((table) =>
-          supabase
+        tables.map((table) => {
+          let query = supabase
             .from(table)
             .select('id', { count: 'exact', head: true })
-            .eq('company_id', company.id)
-        )
+            .eq('company_id', company.id);
+          if (table === 'products' || table === 'product_categories') {
+            query = query.eq('is_active', true);
+          }
+          return query;
+        })
       );
 
       const failed = results.find((result) => result.error);
