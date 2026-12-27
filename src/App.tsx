@@ -716,7 +716,7 @@ useEffect(() => {
           {page === 'Deleted Items' && workspace.role === 'owner' ? (
             <OwnerDeleteCenter companyId={workspace.companyId} />
           ) : page === 'Owner Control Center' && workspace.role === 'owner' && workspace.companyName === 'LADYBUG Bags Store' ? (
-            <OwnerControlCenter companyId={workspace.companyId} currency={workspace.currency} ownerId={currentUserId} />
+            <OwnerControlCenter companyId={workspace.companyId} currency={workspace.currency} ownerId={currentUserId} initialTab={page === 'Owner Control Center' ? 'personal' : 'overview'} />
           ) : page === 'Dashboard' ? (
             <Dashboard
               workspace={workspace}
