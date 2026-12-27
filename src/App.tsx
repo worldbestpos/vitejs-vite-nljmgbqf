@@ -408,7 +408,7 @@ useEffect(() => {
     if (data.user) {
       setUserEmail(data.user.email ?? email);
       setCurrentUserId(data.user.id);
-      await loadWorkspace(data.user.id);
+      // The auth-state listener loads the workspace after Supabase releases its auth lock.
     }
   }
 
@@ -420,6 +420,12 @@ useEffect(() => {
     setCurrentUserId('');
     setUserEmail('');
     setPage('Dashboard');
+    setPageHistory([]);
+    try {
+      sessionStorage.removeItem('ladybug-selected-company:' + currentUserId);
+      sessionStorage.removeItem('ladybug-active-page');
+      sessionStorage.removeItem('ladybug-page-history');
+    } catch { /* ignore */ }
   }
 
   if (loadingWorkspace && !workspace) {
