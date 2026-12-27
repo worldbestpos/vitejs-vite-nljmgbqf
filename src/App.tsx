@@ -451,11 +451,11 @@ useEffect(() => {
     return (
       <PlatformOwnerDashboard
         userEmail={userEmail}
-        onOpenShop={(companyId) => {
+        onOpenShop={(companyId, branchId, destinationPage = 'Dashboard') => {
           try { localStorage.setItem('ladybug-selected-company:' + currentUserId, companyId); } catch { /* ignore */ }
           setPageHistory([]);
-          setPage('Dashboard');
-          void loadWorkspace(currentUserId, companyId);
+          setPage(destinationPage);
+          void loadWorkspace(currentUserId, companyId, branchId);
         }}
       />
     );
