@@ -182,12 +182,21 @@ export default function WarehouseManager({ companyId, branchId, currency, canMan
     try {
       if (!warehouseId || !transferProduct || !destination || Number(transferQty) <= 0) throw new Error('Choose warehouse, product, destination and quantity.');
       const selectedProductColors = productColors.filter(c=>c.product_id===transferProduct);
-      if(selectedProductColors.length && transferMode!=='warehouse-to-shop') throw new Error('This product has colour-wise stock. Use Warehouse → Shop and select the exact colour so colour stock stays accurate.');
-      if(selectedProductColors.length && !transferColorId) throw new Error('Select the colour you are transferring.');
-      if (transferMode === 'warehouse-to-shop' && selectedProductColors.length) {
-        const {data,error:rpcError}=await supabase.rpc('pos_transfer_warehouse_color_stock',{p_company_id:companyId,p_warehouse_id:warehouseId,p_destination_branch_id:destination,p_product_id:transferProduct,p_color_option_id:transferColorId,p_quantity:Number(transferQty),p_notes:'Warehouse colour dispatch'});
+      if(selectedProductColors.length && !transferColorId) throw new Error('Select the exact colour you are transferring.');
+      if(selectedProductColors.length) {
+        const {data,error:rpcError}=await supabase.rpc('pos_transfer_color_stock',{
+          p_company_id:companyId,
+          p_transfer_mode:transferMode,
+          p_warehouse_id:warehouseId,
+          p_source_branch_id:transferMode==='warehouse-to-shop'?null:sourceBranch,
+          p_destination_branch_id:transferMode==='shop-to-warehouse'?null:destination,
+          p_product_id:transferProduct,
+          p_color_option_id:transferColorId,
+          p_quantity:Number(transferQty),
+          p_notes:'Colour-aware location transfer'
+        });
         if(rpcError)throw rpcError;
-        setNotice('Transfer completed. '+data.color+' · '+transferQty+' units sent. Stock value: '+money(Number(data?.total_cost||0)));
+        setNotice('Transfer completed. '+data.color+' · '+transferQty+' units moved between locations.');
       } else if (transferMode === 'warehouse-to-shop') {
         const { data, error: rpcError } = await supabase.rpc('pos_transfer_warehouse_stock', {
           p_company_id: companyId, p_warehouse_id: warehouseId, p_destination_branch_id: destination,
