@@ -37,9 +37,19 @@ export default function OwnerDeleteCenter({ companyId }: { companyId: string }) 
     setMessage(row.active?'Deleted. Historical sales and purchase records are preserved.':'Restored successfully.');
     await load();
   }
+  async function permanentlyDeleteProduct(row: Row) {
+    if (row.kind !== 'product') return;
+    if (!window.confirm('PERMANENTLY DELETE ' + row.label + '? This cannot be undone. If it has sales, purchase, barcode or stock history, the system will block deletion.')) return;
+    setBusy(true); setError(''); setMessage('');
+    const { data, error: rpcError } = await supabase.rpc('pos_owner_permanently_delete_product', { p_company_id: companyId, p_product_id: row.id });
+    setBusy(false);
+    if (rpcError) { setError(rpcError.message); return; }
+    setMessage('Permanently deleted: ' + (data?.product_name || row.label));
+    await load();
+  }
   const visible=rows.filter(x=>showDeleted?!x.active:x.active);
   return <div style={{display:'grid',gap:16,color:'var(--drg-text,#e8f3ed)'}}>
-    <header><div style={{fontSize:11,fontWeight:800,letterSpacing:1.5,color:'#16a36a'}}>OWNER ONLY · DATA CONTROL</div><h2 style={{margin:'5px 0'}}>Deleted Items</h2><p style={{opacity:.75}}>Delete shops, warehouses and products. Restore them here. Historical sales and purchase records are kept safe.</p></header>
+    <header><div style={{fontSize:11,fontWeight:800,letterSpacing:1.5,color:'#16a36a'}}>OWNER ONLY · DATA CONTROL</div><h2 style={{margin:'5px 0'}}>Deleted Items</h2><p style={{opacity:.75}}>Delete shops, warehouses and products. Deleted products leave the active catalogue. Restore them here or permanently delete products that have no linked history.</p></header>
     <div style={{display:'flex',gap:8,flexWrap:'wrap'}}>
       <button onClick={()=>setShowDeleted(false)} style={{padding:'10px 14px',borderRadius:9,border:0,background:!showDeleted?'#147a4c':'var(--card,#fff)',color:!showDeleted?'white':'var(--drg-text,#222)'}}>Active items ({rows.filter(x=>x.active).length})</button>
       <button onClick={()=>setShowDeleted(true)} style={{padding:'10px 14px',borderRadius:9,border:0,background:showDeleted?'#147a4c':'var(--card,#fff)',color:showDeleted?'white':'var(--drg-text,#222)'}}>Deleted items ({rows.filter(x=>!x.active).length})</button>
@@ -50,9 +60,10 @@ export default function OwnerDeleteCenter({ companyId }: { companyId: string }) 
       {visible.map(row=><article key={row.kind+row.id} style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:12,flexWrap:'wrap',padding:15,border:'1px solid var(--drg-border,rgba(128,145,160,.25))',borderRadius:12,background:'var(--drg-card,transparent)'}}>
         <div><strong>{row.label}</strong><div style={{fontSize:12,opacity:.7,marginTop:4}}>{row.detail}</div></div>
         <button disabled={busy||row.locked} onClick={()=>void change(row)} style={{border:0,borderRadius:9,padding:'9px 14px',fontWeight:800,color:'white',background:row.active?'#b42318':'#16834a',opacity:row.locked ? 0.5 : 1}}>{row.active?'Delete':'Restore'}</button>
+        {showDeleted && row.kind === 'product' && <button disabled={busy} onClick={()=>void permanentlyDeleteProduct(row)} style={{border:0,borderRadius:9,padding:'9px 14px',fontWeight:800,color:'white',background:'#7f1d1d'}}>Permanently delete</button>}
       </article>)}
       {!visible.length&&<p>{showDeleted?'No deleted items.':'No active products, shops or warehouses.'}</p>}
     </section>
-    <p style={{fontSize:12,opacity:.65}}>Permanent deletion is intentionally disabled here where it could break sales, stock, barcode or purchase history.</p>
+    <p style={{fontSize:12,opacity:.65}}>Permanent deletion is available for products only when no sales, purchase, barcode or stock history depends on them. Linked history is protected.</p>
   </div>;
 }
