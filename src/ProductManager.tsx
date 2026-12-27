@@ -16,7 +16,9 @@ type Category = {
   is_active: boolean;
 };
 
-type ProductColorOption = { id?: string; color_name: string; color_hex: string; is_available: boolean };
+type ProductColorOption = { id?: string; color_name: string; color_hex: string; is_available: boolean; location_type: 'branch' | 'warehouse'; location_id: string; quantity: string };
+type StockLocation = { id: string; label: string; type: 'branch' | 'warehouse' };
+type ColorStockRow = { color_option_id: string; location_type: 'branch' | 'warehouse'; branch_id: string | null; warehouse_id: string | null; quantity_on_hand: number };
 
 type Product = {
   id: string;
@@ -107,6 +109,9 @@ export default function ProductManager({
   const [products, setProducts] = useState<Product[]>([]);
   const [productColors, setProductColors] = useState<(ProductColorOption & { product_id: string })[]>([]);
   const [colorOptions, setColorOptions] = useState<ProductColorOption[]>([]);
+  const [stockLocations, setStockLocations] = useState<StockLocation[]>([]);
+  const [colorStockRows, setColorStockRows] = useState<ColorStockRow[]>([]);
+  const [savingColorIndex, setSavingColorIndex] = useState<number | null>(null);
   const [categories, setCategories] = useState<Category[]>([]);
   const [search, setSearch] = useState('');
   const [showForm, setShowForm] = useState(false);
@@ -132,7 +137,7 @@ export default function ProductManager({
   async function loadData() {
     setError('');
 
-    const [p, c, colors] = await Promise.all([
+    const [p, c, colors, branches, warehouses, colorStock] = await Promise.all([
       supabase
         .from('products')
         .select('*')
@@ -144,6 +149,9 @@ export default function ProductManager({
         .eq('company_id', companyId)
         .order('name'),
       supabase.from('product_color_options').select('*').eq('company_id', companyId),
+      supabase.from('branches').select('id,branch_name').eq('company_id', companyId).eq('is_active', true).order('branch_name'),
+      supabase.from('warehouses').select('id,warehouse_name').eq('company_id', companyId).eq('is_active', true).order('warehouse_name'),
+      supabase.from('product_color_inventory').select('*').eq('company_id', companyId),
     ]);
 
     if (p.error) setError(p.error.message);
@@ -153,6 +161,9 @@ export default function ProductManager({
     else setCategories((c.data || []) as Category[]);
     if (colors.error) setError(colors.error.message);
     else setProductColors((colors.data || []) as (ProductColorOption & { product_id: string })[]);
+    setStockLocations([...(branches.data || []).map((b: any) => ({ id: b.id, label: b.branch_name, type: 'branch' as const })), ...(warehouses.data || []).map((w: any) => ({ id: w.id, label: w.warehouse_name, type: 'warehouse' as const }))]);
+    if (colorStock.error) setError(colorStock.error.message);
+    else setColorStockRows((colorStock.data || []) as ColorStockRow[]);
   }
 
   function startNewProduct() {
@@ -166,7 +177,7 @@ export default function ProductManager({
 
   function editProduct(p: Product) {
     setEditingId(p.id);
-    setColorOptions(productColors.filter((color) => color.product_id === p.id).map(({ color_name, color_hex, is_available }) => ({ color_name, color_hex, is_available })));
+    setColorOptions(productColors.filter((color) => color.product_id === p.id).map((color) => { const stock = colorStockRows.find((s) => s.color_option_id === color.id); const loc = stock ? stockLocations.find((l) => l.id === (stock.location_type === 'branch' ? stock.branch_id : stock.warehouse_id)) : undefined; return { color_name: color.color_name, color_hex: color.color_hex, is_available: color.is_available, location_type: stock?.location_type || 'warehouse', location_id: loc?.id || '', quantity: stock ? String(stock.quantity_on_hand) : '0', id: color.id }; }));
     setProductForm({
       product_name: p.product_name,
       sku: p.sku || '',
@@ -230,18 +241,12 @@ export default function ProductManager({
       setError('Product saved, but its ID could not be confirmed. Please reopen and check it.');
       return;
     }
-    const removeOldColors = await supabase.from('product_color_options').delete().eq('product_id', savedProductId).eq('company_id', companyId);
-    if (removeOldColors.error) {
-      setBusy(false);
-      setError('Product saved, but color options could not be updated: ' + removeOldColors.error.message);
-      return;
-    }
     const validColors = colorOptions.filter((color) => color.color_name.trim());
     if (validColors.length) {
-      const colorSave = await supabase.from('product_color_options').insert(validColors.map((color) => ({
-        company_id: companyId, product_id: savedProductId, color_name: color.color_name.trim(),
+      const colorSave = await supabase.from('product_color_options').upsert(validColors.map((color) => ({
+        ...(color.id ? { id: color.id } : {}), company_id: companyId, product_id: savedProductId, color_name: color.color_name.trim(),
         color_hex: color.color_hex, is_available: color.is_available,
-      })));
+      })), { onConflict: 'product_id,color_name' });
       if (colorSave.error) {
         setBusy(false);
         setError('Product saved, but color options could not be saved: ' + colorSave.error.message);
@@ -260,6 +265,38 @@ export default function ProductManager({
     setEditingId(null);
     setProductForm(emptyProduct);
     setColorOptions([]);
+    await loadData();
+  }
+
+  function inferColorHex(name: string) {
+    const value = name.trim().toLowerCase();
+    const colors: Record<string,string> = { black:'#000000', white:'#ffffff', red:'#ef4444', blue:'#2563eb', navy:'#172554', green:'#16a34a', olive:'#808000', yellow:'#facc15', orange:'#f97316', pink:'#ec4899', purple:'#9333ea', violet:'#8b5cf6', brown:'#8b4513', beige:'#f5f5dc', cream:'#fffdd0', grey:'#808080', gray:'#808080', silver:'#c0c0c0', gold:'#d4af37', maroon:'#800000', tan:'#d2b48c', khaki:'#c3b091', burgundy:'#800020', teal:'#0f766e', turquoise:'#40e0d0', cyan:'#06b6d4', magenta:'#d946ef', peach:'#ffcba4', lavender:'#e6e6fa' };
+    const exact = colors[value];
+    if (exact) return exact;
+    const match = Object.keys(colors).find((key) => value.includes(key));
+    return match ? colors[match] : '#64748b';
+  }
+
+  async function saveColorStock(index: number) {
+    const color = colorOptions[index];
+    if (!editingId) { setError('Save the product first, then save stock for each colour.'); return; }
+    if (!color.color_name.trim()) { setError('Enter the colour name first.'); return; }
+    if (!color.location_id) { setError('Choose the shop or warehouse for this colour stock.'); return; }
+    const quantity = Number(color.quantity);
+    if (!Number.isFinite(quantity) || quantity < 0) { setError('Enter a valid stock quantity (zero or more).'); return; }
+    const option = productColors.find((p) => p.product_id === editingId && p.color_name.toLowerCase() === color.color_name.trim().toLowerCase());
+    if (!option?.id) { setError('Save the product details first so this colour is registered.'); return; }
+    const location = stockLocations.find((l) => l.id === color.location_id);
+    if (!location) { setError('Selected stock location is no longer available.'); return; }
+    setSavingColorIndex(index); setError(''); setMessage('');
+    const { error } = await supabase.rpc('pos_set_product_color_stock', {
+      p_company_id: companyId, p_product_id: editingId, p_color_option_id: option.id,
+      p_location_type: location.type, p_branch_id: location.type === 'branch' ? location.id : null,
+      p_warehouse_id: location.type === 'warehouse' ? location.id : null, p_quantity: quantity,
+    });
+    setSavingColorIndex(null);
+    if (error) { setError(error.message); return; }
+    setMessage(color.color_name + ' stock saved at ' + location.label + '.');
     await loadData();
   }
 
@@ -745,17 +782,26 @@ export default function ProductManager({
 
               <section style={{ marginTop: 18, padding: 16, border: '1px solid #dce8df', borderRadius: 10, background: '#f7fbf8' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                  <div><strong>Product colours</strong><div style={{ fontSize: 12, color: '#64748b', marginTop: 3 }}>Add each colour and mark whether it is currently available.</div></div>
-                  <button type="button" style={{ ...button, background: '#17643c', color: 'white' }} onClick={() => setColorOptions([...colorOptions, { color_name: '', color_hex: '#64748b', is_available: true }])}>+ Add colour</button>
+                  <div><strong>Product colours & location stock</strong><div style={{ fontSize: 12, color: '#64748b', marginTop: 3 }}>Type a colour name to detect its swatch, choose where it is stored, enter quantity and save that colour.</div></div>
+                  <button type="button" style={{ ...button, background: '#17643c', color: 'white' }} onClick={() => setColorOptions([...colorOptions, { color_name: '', color_hex: '#64748b', is_available: true, location_type: 'warehouse', location_id: stockLocations.find((l) => l.type === 'warehouse')?.id || '', quantity: '0' }])}>+ Add colour</button>
                 </div>
                 {colorOptions.length === 0 && <p style={{ color: '#718096', fontSize: 13, marginBottom: 0 }}>No colours added yet. Add colours such as Black, Brown, Beige or Red.</p>}
                 <div style={{ display: 'grid', gap: 9, marginTop: 12 }}>
-                  {colorOptions.map((color, index) => <div key={index} style={{ display: 'grid', gridTemplateColumns: 'minmax(120px,1fr) 54px minmax(145px,auto) 38px', alignItems: 'center', gap: 9, background: 'white', padding: 9, border: '1px solid #e2e8f0', borderRadius: 9 }}>
-                    <input aria-label="Colour name" placeholder="Colour name (e.g. Black)" value={color.color_name} style={field} onChange={(e) => setColorOptions(colorOptions.map((item, i) => i === index ? { ...item, color_name: e.target.value } : item))} />
-                    <input aria-label="Choose colour" type="color" value={color.color_hex} style={{ width: 48, height: 40, padding: 2, border: '1px solid #dce2ea', borderRadius: 8, background: 'white' }} onChange={(e) => setColorOptions(colorOptions.map((item, i) => i === index ? { ...item, color_hex: e.target.value } : item))} />
-                    <label style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 13, color: color.is_available ? '#17643c' : '#b42318', fontWeight: 600 }}><input type="checkbox" checked={color.is_available} onChange={(e) => setColorOptions(colorOptions.map((item, i) => i === index ? { ...item, is_available: e.target.checked } : item))} />{color.is_available ? 'In stock / Available' : 'Out of stock'}</label>
-                    <button type="button" aria-label="Remove colour" title="Remove colour" style={{ ...button, padding: 8, background: '#fff1f0', color: '#b42318' }} onClick={() => setColorOptions(colorOptions.filter((_, i) => i !== index))}>×</button>
-                  </div>)}
+                  {colorOptions.map((color, index) => {
+                    const detected = inferColorHex(color.color_name);
+                    const selectedLocation = stockLocations.find((l) => l.id === color.location_id);
+                    const currentOption = productColors.find((p) => p.product_id === editingId && p.color_name.toLowerCase() === color.color_name.trim().toLowerCase());
+                    const currentQty = currentOption ? colorStockRows.find((s) => s.color_option_id === currentOption.id && s.location_type === selectedLocation?.type && (selectedLocation?.type === 'branch' ? s.branch_id === selectedLocation.id : s.warehouse_id === selectedLocation.id))?.quantity_on_hand ?? 0 : 0;
+                    return <div key={index} style={{ display: 'grid', gridTemplateColumns: 'minmax(130px,1.2fr) 48px minmax(180px,1fr) minmax(100px,.6fr) auto auto', alignItems: 'center', gap: 9, background: 'white', padding: 10, border: '1px solid #e2e8f0', borderRadius: 9 }}>
+                      <div><input aria-label="Colour name" placeholder="Colour name (e.g. Black)" value={color.color_name} style={field} onChange={(e) => setColorOptions(colorOptions.map((item, i) => i === index ? { ...item, color_name: e.target.value, color_hex: inferColorHex(e.target.value) } : item))} /><small style={{ color: '#64748b' }}>Auto detected colour</small></div>
+                      <span title={color.color_name || 'Colour preview'} style={{ width: 38, height: 38, borderRadius: 9, background: color.color_name.trim() ? detected : color.color_hex, border: '1px solid #cbd5e1', display: 'inline-block' }} />
+                      <select aria-label="Stock location" value={color.location_id} style={field} onChange={(e) => setColorOptions(colorOptions.map((item, i) => i === index ? { ...item, location_id: e.target.value, location_type: stockLocations.find((l) => l.id === e.target.value)?.type || 'warehouse' } : item))}><option value="">Choose shop / warehouse</option>{stockLocations.map((loc) => <option key={loc.id} value={loc.id}>{loc.type === 'branch' ? 'Shop' : 'Warehouse'} — {loc.label}</option>)}</select>
+                      <input aria-label="Colour stock quantity" type="number" min="0" step="1" placeholder="Quantity" value={color.quantity} style={field} onChange={(e) => setColorOptions(colorOptions.map((item, i) => i === index ? { ...item, quantity: e.target.value } : item))} />
+                      <button type="button" disabled={savingColorIndex === index || !editingId} style={{ ...button, padding: '9px 12px', background: !editingId ? '#cbd5e1' : '#17643c', color: 'white', whiteSpace: 'nowrap' }} onClick={() => void saveColorStock(index)}>{savingColorIndex === index ? 'Saving…' : 'Save stock'}</button>
+                      <button type="button" aria-label="Remove colour" title="Remove colour" style={{ ...button, padding: 8, background: '#fff1f0', color: '#b42318' }} onClick={() => setColorOptions(colorOptions.filter((_, i) => i !== index))}>×</button>
+                      <div style={{ gridColumn: '1 / -1', fontSize: 12, color: '#64748b' }}>Current saved stock at selected location: <strong>{currentQty}</strong> pieces. Save the product first to enable each colour's stock button.</div>
+                    </div>;
+                  })}
                 </div>
               </section>
 
