@@ -255,17 +255,14 @@ export default function ProductManager({
     }
     setBusy(false);
 
-    setMessage(
-      editingId
-        ? tr('Product updated.', 'सामान अपडेट भयो।')
-        : tr('Product added.', 'सामान थपियो।')
-    );
-
-    setShowForm(false);
-    setEditingId(null);
-    setProductForm(emptyProduct);
-    setColorOptions([]);
+    setMessage('Product saved. Now choose a shop or warehouse and save stock separately for each colour.');
+    setEditingId(savedProductId);
     await loadData();
+    const { data: savedColorRows } = await supabase.from('product_color_options').select('id,color_name').eq('company_id', companyId).eq('product_id', savedProductId);
+    setColorOptions(validColors.map((color) => ({
+      ...color,
+      id: savedColorRows?.find((saved: any) => saved.color_name.toLowerCase() === color.color_name.trim().toLowerCase())?.id,
+    })));
   }
 
   function inferColorHex(name: string) {
