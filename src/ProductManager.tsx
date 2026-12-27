@@ -230,24 +230,31 @@ export default function ProductManager({
       let savedProductId = editingId;
       let reusedExisting = false;
 
-      // Recover safely if an earlier attempt inserted the product but failed before colours were saved.
+      // A deleted/inactive legacy row must not reserve an identifier forever.
+      // Permanently remove an unused legacy row before creating the new product.
+      if (!savedProductId && (payload.sku || payload.barcode)) {
+        const { error: cleanupError } = await supabase.rpc('pos_owner_cleanup_inactive_product_identifier', {
+          p_company_id: companyId,
+          p_sku: payload.sku,
+          p_barcode: payload.barcode,
+        });
+        if (cleanupError) throw new Error(cleanupError.message);
+      }
+
+      // Only active products can conflict with a new product. Names are not unique identifiers.
       if (!savedProductId && payload.sku) {
-        // SKU uniqueness is enforced by the database. Check case-insensitively first
-        // so a differently-cased SKU cannot fall through to a raw 23505 error.
         const { data: skuMatches, error: skuLookupError } = await supabase
           .from('products')
-          .select('id,product_name,is_active,sku')
+          .select('id,product_name,sku')
           .eq('company_id', companyId)
+          .eq('is_active', true)
           .ilike('sku', payload.sku)
           .limit(2);
         if (skuLookupError) throw skuLookupError;
         const skuMatch = skuMatches?.[0];
         if (skuMatch) {
-          if (!skuMatch.is_active) {
-            throw new Error('SKU "' + payload.sku + '" already belongs to deleted product "' + skuMatch.product_name + '". Restore that product and edit it, or enter a different SKU.');
-          }
           if (skuMatch.product_name.trim().toLocaleLowerCase() !== payload.product_name.toLocaleLowerCase()) {
-            throw new Error('SKU "' + payload.sku + '" is already used by "' + skuMatch.product_name + '". Open that product and edit it to add these colours. Do not create a second product with the same SKU.');
+            throw new Error('SKU "' + payload.sku + '" is already used by an active product. Choose another SKU or edit that active product.');
           }
           savedProductId = skuMatch.id;
           reusedExisting = true;
@@ -262,13 +269,7 @@ export default function ProductManager({
       }
       if (result.error) {
         if (result.error.code === '23505') {
-          const { data: duplicate } = payload.sku
-            ? await supabase.from('products').select('product_name,sku,is_active').eq('company_id', companyId).ilike('sku', payload.sku).limit(1).maybeSingle()
-            : { data: null };
-          if (duplicate) {
-            throw new Error('Cannot save: SKU "' + payload.sku + '" already belongs to "' + duplicate.product_name + '". Edit that existing product to add colours, or use a different SKU.');
-          }
-          throw new Error('Cannot save because this SKU or barcode is already used by another product. Check both fields and try again.');
+          throw new Error('Cannot save because this SKU or barcode is already used by an active product.');
         }
         throw result.error;
       }
