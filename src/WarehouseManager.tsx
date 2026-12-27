@@ -6,6 +6,7 @@ type BatchRow = { product_id: string; product_label: string; quantity: number; g
 type Warehouse = { id: string; warehouse_name: string; branch_id: string };
 type Branch = { id: string; branch_name: string };
 type Stock = { id: string; warehouse_id: string; product_id: string; quantity_on_hand: number; quantity_reserved: number; average_cost: number };
+type ProductColor = { id: string; product_id: string; color_name: string; color_hex: string };
 type Receipt = { id: string; product_id: string; warehouse_id: string; supplier_name: string | null; origin_country: string; invoice_reference: string | null; quantity: number; total_landed_cost: number; landed_unit_cost: number; purchase_currency:string; exchange_rate:number; goods_cost_foreign:number; received_at: string };
 
 type Props = { companyId: string; branchId: string; currency: string; canManage?: boolean };
@@ -29,6 +30,8 @@ export default function WarehouseManager({ companyId, branchId, currency, canMan
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
   const [branches, setBranches] = useState<Branch[]>([]);
   const [stock, setStock] = useState<Stock[]>([]);
+  const [productColors, setProductColors] = useState<ProductColor[]>([]);
+  const [transferColorId, setTransferColorId] = useState('');
   const [receipts, setReceipts] = useState<Receipt[]>([]);
   const [warehouseId, setWarehouseId] = useState('');
   const [productId, setProductId] = useState('');
@@ -59,21 +62,22 @@ export default function WarehouseManager({ companyId, branchId, currency, canMan
   const [notice, setNotice] = useState('');
 
   const warehouseBranchId = warehouses.find(w => w.id === warehouseId)?.branch_id || branchId;
-  const shopBranches = branches.filter(b => b.id !== warehouseBranchId);
+  const shopBranches = branches;
   const money = (n: number) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: currency || 'NPR', maximumFractionDigits: 2 }).format(Number(n || 0));
   const totalCost = useMemo(() => Math.max(0,Number(costs.goods)||0)*Math.max(0,Number(exchangeRate)||0)+Object.entries(costs).filter(([key])=>key!=='goods').reduce((sum,[,v])=>sum+Math.max(0,Number(v)||0),0), [costs,exchangeRate]);
   const unitCost = Number(quantity) > 0 ? totalCost / Number(quantity) : 0;
 
   async function load() {
     setLoading(true); setError('');
-    const [p, w, b, s, r] = await Promise.all([
+    const [p, w, b, s, r, colors] = await Promise.all([
       supabase.from('products').select('id,product_name,sku,barcode,purchase_price').eq('company_id', companyId).eq('is_active', true).order('product_name'),
       supabase.from('warehouses').select('id,warehouse_name,branch_id').eq('company_id', companyId).eq('is_active', true).order('warehouse_name'),
       supabase.from('branches').select('id,branch_name').eq('company_id', companyId).eq('is_active', true).order('branch_name'),
       supabase.from('warehouse_inventory').select('id,warehouse_id,product_id,quantity_on_hand,quantity_reserved,average_cost').eq('company_id', companyId),
       supabase.from('warehouse_receipts').select('id,product_id,warehouse_id,supplier_name,origin_country,invoice_reference,quantity,total_landed_cost,landed_unit_cost,purchase_currency,exchange_rate,goods_cost_foreign,received_at').eq('company_id', companyId).order('received_at', { ascending: false }).limit(100),
+      supabase.from('product_color_options').select('id,product_id,color_name,color_hex').eq('company_id',companyId),
     ]);
-    const failed = [p,w,b,s,r].find(x => x.error);
+    const failed = [p,w,b,s,r,colors].find(x => x.error);
     if (failed?.error) setError(failed.error.message);
     setProducts((p.data || []) as Product[]);
     setWarehouses((w.data || []) as Warehouse[]);
@@ -83,6 +87,7 @@ export default function WarehouseManager({ companyId, branchId, currency, canMan
     setDestination(current => current && current !== centralBranchId ? current : availableShops[0]?.id || '');
     setSourceBranch(current => current && current !== centralBranchId ? current : availableShops[0]?.id || '');
     setStock((s.data || []) as Stock[]);
+    setProductColors((colors.data || []) as ProductColor[]);
     setReceipts((r.data || []) as Receipt[]);
     setWarehouseId(current => current || w.data?.[0]?.id || '');
     setLoading(false);
@@ -177,7 +182,14 @@ export default function WarehouseManager({ companyId, branchId, currency, canMan
     e.preventDefault(); setSaving(true); setError(''); setNotice('');
     try {
       if (!warehouseId || !transferProduct || !destination || Number(transferQty) <= 0) throw new Error('Choose warehouse, product, destination and quantity.');
-      if (transferMode === 'warehouse-to-shop') {
+      const selectedProductColors = productColors.filter(c=>c.product_id===transferProduct);
+      if(selectedProductColors.length && transferMode!=='warehouse-to-shop') throw new Error('This product has colour-wise stock. Use Warehouse → Shop and select the exact colour so colour stock stays accurate.');
+      if(selectedProductColors.length && !transferColorId) throw new Error('Select the colour you are transferring.');
+      if (transferMode === 'warehouse-to-shop' && selectedProductColors.length) {
+        const {data,error:rpcError}=await supabase.rpc('pos_transfer_warehouse_color_stock',{p_company_id:companyId,p_warehouse_id:warehouseId,p_destination_branch_id:destination,p_product_id:transferProduct,p_color_option_id:transferColorId,p_quantity:Number(transferQty),p_notes:'Warehouse colour dispatch'});
+        if(rpcError)throw rpcError;
+        setNotice('Transfer completed. '+data.color+' · '+transferQty+' units sent. Stock value: '+money(Number(data?.total_cost||0)));
+      } else if (transferMode === 'warehouse-to-shop') {
         const { data, error: rpcError } = await supabase.rpc('pos_transfer_warehouse_stock', {
           p_company_id: companyId, p_warehouse_id: warehouseId, p_destination_branch_id: destination,
           p_product_id: transferProduct, p_quantity: Number(transferQty), p_notes: 'Warehouse dispatch',
@@ -268,13 +280,14 @@ export default function WarehouseManager({ companyId, branchId, currency, canMan
       </form>}
       {tab === 'transfer' && <form onSubmit={transfer} style={panel}>
         <h3 style={{ marginTop: 0 }}>Move stock between warehouse and shops</h3>
-        <Field label="Transfer direction"><select value={transferMode} onChange={e => { const mode = e.target.value as 'warehouse-to-shop' | 'shop-to-warehouse' | 'shop-to-shop'; const shops = branches.filter(b => b.id !== warehouseBranchId); setTransferMode(mode); if (mode === 'shop-to-shop') { setSourceBranch(shops[0]?.id || ''); setDestination(shops[1]?.id || ''); } else if (mode === 'shop-to-warehouse') { setSourceBranch(shops[0]?.id || ''); } else { setDestination(shops[0]?.id || ''); } }} style={field}><option value="warehouse-to-shop">Warehouse → Shop</option><option value="shop-to-warehouse">Shop → Warehouse</option><option value="shop-to-shop">Shop → Shop</option></select></Field>
+        <Field label="Transfer direction"><select value={transferMode} onChange={e => { const mode = e.target.value as 'warehouse-to-shop' | 'shop-to-warehouse' | 'shop-to-shop'; const shops = branches.filter(b => b.id !== warehouseBranchId); setTransferMode(mode); setTransferColorId(''); if (mode === 'shop-to-shop') { setSourceBranch(shops[0]?.id || ''); setDestination(shops[1]?.id || ''); } else if (mode === 'shop-to-warehouse') { setSourceBranch(shops[0]?.id || ''); } else { setDestination(shops[0]?.id || ''); } }} style={field}><option value="warehouse-to-shop">Warehouse → Shop</option><option value="shop-to-warehouse">Shop → Warehouse</option><option value="shop-to-shop">Shop → Shop</option></select></Field>
         <div style={grid}>
-          <Field label="Product"><select required value={transferProduct} onChange={e => setTransferProduct(e.target.value)} style={field}><option value="">Choose product</option>{products.map(p => <option key={p.id} value={p.id}>{p.product_name}</option>)}</select></Field>
+          <Field label="Product"><select required value={transferProduct} onChange={e => {setTransferProduct(e.target.value);setTransferColorId('');}} style={field}><option value="">Choose product</option>{products.map(p => <option key={p.id} value={p.id}>{p.product_name}</option>)}</select></Field>
           <Field label="Quantity"><input required type="number" min="0.001" step="0.001" value={transferQty} onChange={e => setTransferQty(e.target.value)} style={field}/></Field>
+          {productColors.some(c=>c.product_id===transferProduct) && <Field label="Colour to transfer"><select required value={transferColorId} onChange={e=>setTransferColorId(e.target.value)} style={field}><option value="">Choose colour</option>{productColors.filter(c=>c.product_id===transferProduct).map(c=><option key={c.id} value={c.id}>{c.color_name}</option>)}</select></Field>}
           {transferMode === 'warehouse-to-shop'
             ? <Field label="Destination shop"><select value={destination} onChange={e => setDestination(e.target.value)} style={field}>{shopBranches.map(b => <option key={b.id} value={b.id}>{b.branch_name}</option>)}</select></Field>
-            : <><Field label="Source shop"><select value={sourceBranch} onChange={e => setSourceBranch(e.target.value)} style={field}><option value="">Choose source</option>{branches.filter(b => b.id !== branchId).map(b => <option key={b.id} value={b.id}>{b.branch_name}</option>)}</select></Field>{transferMode === 'shop-to-shop' && <Field label="Destination shop"><select value={destination} onChange={e => setDestination(e.target.value)} style={field}><option value="">Choose destination</option>{shopBranches.filter(b => b.id !== sourceBranch).map(b => <option key={b.id} value={b.id}>{b.branch_name}</option>)}</select></Field>}</>}
+            : <><Field label="Source shop"><select value={sourceBranch} onChange={e => setSourceBranch(e.target.value)} style={field}><option value="">Choose source</option>{branches.map(b => <option key={b.id} value={b.id}>{b.branch_name}</option>)}</select></Field>{transferMode === 'shop-to-shop' && <Field label="Destination shop"><select value={destination} onChange={e => setDestination(e.target.value)} style={field}><option value="">Choose destination</option>{shopBranches.filter(b => b.id !== sourceBranch).map(b => <option key={b.id} value={b.id}>{b.branch_name}</option>)}</select></Field>}</>}
         </div>
         <p style={{ opacity: .72 }}>Transfers update both locations together and preserve the stock's average cost.</p>
         <button disabled={saving || !warehouses.length || (transferMode !== 'warehouse-to-shop' && (!sourceBranch || (transferMode === 'shop-to-shop' && (!destination || destination === sourceBranch))))} style={primary}>{saving ? 'Transferring…' : 'Confirm stock transfer'}</button>
