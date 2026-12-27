@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { supabase } from './supabase';
 import { useLanguage } from './i18n';
+import { cacheCatalogue, getPendingSales, readCatalogue, removePendingSale, savePendingSale, type PendingOfflineSale } from './offlineStore';
 
 type Props = {
   companyId: string;
@@ -106,6 +107,8 @@ export default function SalesManager({ companyId, branchId, currency }: Props) {
   const [serialScan, setSerialScan] = useState('');
   const [serialAssigned, setSerialAssigned] = useState<Record<string,number>>({});
   const [serialSaving, setSerialSaving] = useState(false);
+  const [isOnline, setIsOnline] = useState(navigator.onLine);
+  const [pendingOfflineCount, setPendingOfflineCount] = useState(0);
 
   const [showCustomerForm, setShowCustomerForm] = useState(false);
   const [newCustomerName, setNewCustomerName] = useState('');
@@ -212,29 +215,66 @@ export default function SalesManager({ companyId, branchId, currency }: Props) {
         ])
       );
 
-      setProducts(
-        (productResult.data || []).map((p: any) => ({
-          ...p,
-          selling_price: Number(p.selling_price || 0),
-          tax_rate: Number(p.tax_rate || 0),
-          stock: Number(stockMap.get(p.id) || 0),
-        }))
-      );
-
+      const catalogueProducts = (productResult.data || []).map((p: any) => ({
+        ...p,
+        selling_price: Number(p.selling_price || 0),
+        tax_rate: Number(p.tax_rate || 0),
+        stock: Number(stockMap.get(p.id) || 0),
+      }));
+      setProducts(catalogueProducts);
       setCustomers(customerResult.data || []);
+      await cacheCatalogue('catalogue:' + companyId + ':' + branchId, { products: catalogueProducts, customers: customerResult.data || [] });
       setSales(salesResult.data || []);
     } catch (err: any) {
-      setError(
-        err.message ||
-        tr('Unable to load sales data.', 'बिक्री विवरण लोड गर्न सकिएन।')
-      );
+      try {
+        const cached = await readCatalogue<{products: Product[]; customers: Customer[]}>('catalogue:' + companyId + ':' + branchId);
+        if (cached?.products?.length) {
+          setProducts(cached.products);
+          setCustomers(cached.customers || []);
+          setMessage(tr('Offline mode: using the last saved catalogue. Stock is provisional until sync.', 'अफलाइन मोड: पछिल्लो सुरक्षित क्याटलग प्रयोग हुँदैछ। स्टक सिंक नभएसम्म अस्थायी हो।'));
+        } else {
+          setError(err.message || tr('No saved catalogue is available offline. Connect once to download products.', 'अफलाइन क्याटलग छैन। उत्पादन डाउनलोड गर्न इन्टरनेट जोड्नुहोस्।'));
+        }
+      } catch {
+        setError(err.message || tr('Unable to load sales data.', 'बिक्री विवरण लोड गर्न सकिएन।'));
+      }
     } finally {
       setLoading(false);
     }
   }
 
+  useEffect(() => { void loadData(); }, [companyId, branchId]);
+
   useEffect(() => {
-    loadData();
+    let active = true;
+    const refreshQueue = async () => {
+      try { const queued = await getPendingSales(); if (active) setPendingOfflineCount(queued.filter(x => x.companyId === companyId && x.branchId === branchId).length); } catch { /* local storage unavailable */ }
+    };
+    const syncQueue = async () => {
+      if (!navigator.onLine) return;
+      const queued = await getPendingSales();
+      for (const sale of queued.filter(x => x.companyId === companyId && x.branchId === branchId)) {
+        try {
+          const { error: syncError } = await supabase.rpc('pos_create_sale_idempotent', {
+            p_client_transaction_id: sale.clientTransactionId, p_company_id: sale.companyId,
+            p_branch_id: sale.branchId, p_customer_id: sale.customerId, p_items: sale.items,
+            p_paid_amount: sale.paidAmount, p_payment_method: sale.paymentMethod,
+          });
+          if (syncError) throw syncError;
+          await removePendingSale(sale.clientTransactionId);
+        } catch (syncError) {
+          console.warn('LADYBUG offline sale remains queued for retry:', syncError);
+          break;
+        }
+      }
+      await refreshQueue();
+      if (navigator.onLine) void loadData();
+    };
+    const onOnline = () => { setIsOnline(true); void syncQueue(); };
+    const onOffline = () => setIsOnline(false);
+    window.addEventListener('online', onOnline); window.addEventListener('offline', onOffline);
+    void refreshQueue(); if (navigator.onLine) void syncQueue();
+    return () => { active = false; window.removeEventListener('online', onOnline); window.removeEventListener('offline', onOffline); };
   }, [companyId, branchId]);
 
   async function loadCashClosing() {
@@ -467,97 +507,62 @@ export default function SalesManager({ companyId, branchId, currency }: Props) {
   }
 
   async function completeSale() {
-    setError('');
-    setMessage('');
-
-    if (cart.length === 0) {
-      setError(
-        tr('Please add at least one product.', 'कम्तीमा एउटा उत्पादन थप्नुहोस्।')
-      );
-      return;
-    }
-
-    if (!Number.isFinite(paid) || paid < 0 || paid > total) {
-      setError(
-        tr('Enter a valid received amount.', 'प्राप्त रकम सही रूपमा लेख्नुहोस्।')
-      );
-      return;
-    }
-
-    if (due > 0 && !customerId) {
-      setError(
-        tr(
-          'Select a customer before creating a bill with an unpaid balance.',
-          'भुक्तानी बाँकी राखेर बिल बनाउनुअघि ग्राहक छान्नुहोस्।'
-        )
-      );
-      return;
-    }
-
-    if (
-      !window.confirm(
-        `${tr('Complete this sale for', 'यो बिक्री पूरा गर्ने रकम')} ${money(total)}?`
-      )
-    ) return;
-
+    setError(''); setMessage('');
+    if (!cart.length) { setError(tr('Please add at least one product.', 'कम्तीमा एउटा उत्पादन थप्नुहोस्।')); return; }
+    if (!Number.isFinite(paid) || paid < 0 || paid > total) { setError(tr('Enter a valid received amount.', 'प्राप्त रकम सही रूपमा लेख्नुहोस्।')); return; }
+    if (due > 0 && !customerId) { setError(tr('Select a customer before creating a bill with an unpaid balance.', 'भुक्तानी बाँकी राखेर बिल बनाउनुअघि ग्राहक छान्नुहोस्।')); return; }
+    if (!window.confirm(`${tr('Complete this sale for', 'यो बिक्री पूरा गर्ने रकम')} ${money(total)}?`)) return;
     setSaving(true);
-
+    const transactionId = crypto.randomUUID();
+    const localBill = 'LOCAL-' + transactionId.slice(0, 8).toUpperCase();
+    const sale: PendingOfflineSale = {
+      clientTransactionId: transactionId, companyId, branchId, customerId: customerId || null,
+      items: cart.map(item => ({ product_id: item.product.id, quantity: item.quantity })),
+      paidAmount: paid, paymentMethod, createdAt: new Date().toISOString(),
+      billNumber: localBill, totalAmount: total,
+    };
     try {
-      const items = cart.map(item => ({
-        product_id: item.product.id,
-        quantity: item.quantity,
-      }));
-
-      const { data, error: saleError } = await supabase.rpc(
-        'pos_create_sale',
-        {
-          p_company_id: companyId,
-          p_branch_id: branchId,
-          p_customer_id: customerId || null,
-          p_items: items,
-          p_paid_amount: paid,
-          p_payment_method: paymentMethod,
-        }
-      );
-
-      if (saleError) throw saleError;
-
-      setLastBill({
-        ...data,
-        customer_name:
-          customers.find(c => c.id === customerId)?.full_name ||
-          tr('Walk-in Customer', 'साधारण ग्राहक'),
-        items: [...cart],
-        date: new Date().toISOString(),
+      await savePendingSale(sale);
+      setPendingOfflineCount(count => count + 1);
+      if (!navigator.onLine) {
+        setLastBill({ bill_number: localBill, total_amount: total, paid_amount: paid, due_amount: due,
+          customer_name: customers.find(c => c.id === customerId)?.full_name || tr('Walk-in Customer', 'साधारण ग्राहक'),
+          items: [...cart], date: sale.createdAt, pending_sync: true });
+        setProducts(current => current.map(product => {
+          const sold = sale.items.find(item => item.product_id === product.id)?.quantity || 0;
+          return sold ? { ...product, stock: Math.max(0, product.stock - sold) } : product;
+        }));
+        setCart([]); setCustomerId(''); setPaidAmount(''); setPaymentMethod('cash'); setSearch(''); setPendingSerialSale(null);
+        setMessage(tr('Sale saved on this device. It will sync automatically when internet returns. LOCAL bill number is temporary.', 'बिक्री यस उपकरणमा सुरक्षित भयो। इन्टरनेट आएपछि स्वतः सिंक हुनेछ। LOCAL बिल नम्बर अस्थायी हो।'));
+        return;
+      }
+      const { data, error: saleError } = await supabase.rpc('pos_create_sale_idempotent', {
+        p_client_transaction_id: transactionId, p_company_id: companyId, p_branch_id: branchId,
+        p_customer_id: customerId || null, p_items: sale.items, p_paid_amount: paid, p_payment_method: paymentMethod,
       });
+      if (saleError) throw saleError;
+      await removePendingSale(transactionId);
+      setPendingOfflineCount(count => Math.max(0, count - 1));
+      setLastBill({ ...data, customer_name: customers.find(c => c.id === customerId)?.full_name || tr('Walk-in Customer', 'साधारण ग्राहक'), items: [...cart], date: new Date().toISOString() });
       const {data:autoAssigned}=await supabase.from('bag_units').select('product_id').eq('company_id',companyId).eq('sale_id',data.sale_id).eq('status','sold');
-      const autoCounts:Record<string,number>={};
-      for(const unit of autoAssigned||[]) autoCounts[unit.product_id]=(autoCounts[unit.product_id]||0)+1;
+      const autoCounts:Record<string,number>={}; for(const unit of autoAssigned||[]) autoCounts[unit.product_id]=(autoCounts[unit.product_id]||0)+1;
       setPendingSerialSale({id:data.sale_id,bill_number:data.bill_number,items:cart.map(item=>({product_id:item.product.id,product_name:item.product.product_name,quantity:item.quantity}))});
-      setSerialAssigned(autoCounts);
-      setSerialScan('');
-
-      setCart([]);
-      setCustomerId('');
-      setPaidAmount('');
-      setPaymentMethod('cash');
-      setSearch('');
-
-      setMessage(
-        `${tr('Sale completed. Bill number:', 'बिक्री पूरा भयो। बिल नम्बर:')} ${data.bill_number}`
-      );
-
+      setSerialAssigned(autoCounts); setSerialScan('');
+      setCart([]); setCustomerId(''); setPaidAmount(''); setPaymentMethod('cash'); setSearch('');
+      setMessage(`${tr('Sale completed. Bill number:', 'बिक्री पूरा भयो। बिल नम्बर:')} ${data.bill_number}`);
       await loadData();
     } catch (err: any) {
-      setError(
-        err.message ||
-        tr('Could not complete the sale.', 'बिक्री पूरा गर्न सकिएन।')
-      );
+      setLastBill({ bill_number: localBill, total_amount: total, paid_amount: paid, due_amount: due,
+        customer_name: customers.find(c => c.id === customerId)?.full_name || tr('Walk-in Customer', 'साधारण ग्राहक'),
+        items: [...cart], date: sale.createdAt, pending_sync: true });
+      setCart([]); setCustomerId(''); setPaidAmount(''); setPaymentMethod('cash'); setSearch('');
+      setMessage(tr('Sale is safely stored on this device and waiting to sync. LOCAL bill number is temporary.', 'बिक्री यस उपकरणमा सुरक्षित छ र सिंक हुन पर्खिरहेको छ। LOCAL बिल नम्बर अस्थायी हो।'));
+      setError(''); console.warn('LADYBUG sale queued after response/network problem:', err);
     } finally {
       setSaving(false);
+      try { setPendingOfflineCount((await getPendingSales()).filter(x => x.companyId === companyId && x.branchId === branchId).length); } catch { /* ignore */ }
     }
   }
-
 
   async function assignScannedSerial() {
     if (!pendingSerialSale || !serialScan.trim()) return;
@@ -851,6 +856,11 @@ export default function SalesManager({ companyId, branchId, currency }: Props) {
         </button>
       </div>
 
+      <div style={{ ...styles.panel, padding: 12, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', borderColor: isOnline ? '#b8e3c8' : '#e6c27a' }}>
+        <div style={{ fontWeight: 800, color: isOnline ? '#247443' : '#946200' }}>{isOnline ? '● ONLINE' : '● OFFLINE'} · {pendingOfflineCount} {tr('sale(s) waiting to sync', 'बिक्री सिंक हुन बाँकी')}</div>
+        <div style={{ ...styles.muted, maxWidth: 600 }}>{tr('Offline sales are stored on this device. LOCAL receipt numbers are temporary until server confirmation. Offline stock is provisional across disconnected devices.', 'अफलाइन बिक्री यस उपकरणमा सुरक्षित हुन्छ। सर्भरमा पुष्टि नभएसम्म LOCAL रसिद अस्थायी हुन्छ। छुट्टिएका उपकरणबीच अफलाइन स्टक अस्थायी हुन्छ।')}</div>
+      </div>
+
       <div style={styles.tabs}>
         <button
           style={{ ...styles.tab, ...(tab === 'new' ? styles.activeTab : {}) }}
@@ -882,7 +892,7 @@ export default function SalesManager({ companyId, branchId, currency }: Props) {
             <div style={styles.panel}>
               <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
                 <div>
-                  <b>{tr('Last sale completed successfully', 'पछिल्लो बिक्री सफलतापूर्वक पूरा भयो')}</b>
+                  <b>{lastBill.pending_sync ? tr('Sale saved · waiting to sync', 'बिक्री सुरक्षित भयो · सिंक हुन बाँकी') : tr('Last sale completed successfully', 'पछिल्लो बिक्री सफलतापूर्वक पूरा भयो')}</b>
                   <div style={styles.muted}>
                     {tr('Bill:', 'बिल:')} {lastBill.bill_number}
                   </div>
