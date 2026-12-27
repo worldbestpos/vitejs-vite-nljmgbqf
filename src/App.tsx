@@ -131,8 +131,35 @@ export default function App() {
     customers: 0,
   });
 
-  const [page, setPage] = useState('Dashboard');
+  const [page, setPage] = useState(() => {
+    try { return sessionStorage.getItem('ladybug-active-page') || 'Dashboard'; }
+    catch { return 'Dashboard'; }
+  });
+  const [pageHistory, setPageHistory] = useState<string[]>(() => {
+    try { return JSON.parse(sessionStorage.getItem('ladybug-page-history') || '[]') as string[]; }
+    catch { return []; }
+  });
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  function navigateToPage(nextPage: string) {
+    if (nextPage === page) { setMobileMenuOpen(false); return; }
+    setPageHistory(current => [...current, page]);
+    setPage(nextPage);
+    setMobileMenuOpen(false);
+  }
+
+  function goBack() {
+    const previous = pageHistory[pageHistory.length - 1] || 'Dashboard';
+    setPageHistory(current => current.slice(0, -1));
+    setPage(previous);
+  }
+
+  useEffect(() => {
+    try {
+      sessionStorage.setItem('ladybug-active-page', page);
+      sessionStorage.setItem('ladybug-page-history', JSON.stringify(pageHistory));
+    } catch { /* Session storage may be unavailable in restricted browser modes. */ }
+  }, [page, pageHistory]);
 
 const [layoutMode, setLayoutMode] = useState<'auto' | 'mobile' | 'desktop'>(
   () => (localStorage.getItem('drg-layout') as 'auto' | 'mobile' | 'desktop') || 'auto'
@@ -173,6 +200,12 @@ useEffect(() => {
       if (ownerCheckError) throw ownerCheckError;
       const platformOwner = ownerFlag === true;
       setIsPlatformOwner(platformOwner);
+      if (platformOwner && selectedCompanyId) {
+        try { sessionStorage.setItem('ladybug-selected-company:' + userId, selectedCompanyId); } catch { /* ignore */ }
+      }
+      if (!platformOwner) {
+        try { sessionStorage.removeItem('ladybug-selected-company:' + userId); } catch { /* ignore */ }
+      }
 
       if (platformOwner && !selectedCompanyId) {
         setWorkspace(null);
@@ -316,7 +349,9 @@ useEffect(() => {
       if (data.session) {
         setUserEmail(data.session.user.email ?? '');
         setCurrentUserId(data.session.user.id);
-        loadWorkspace(data.session.user.id);
+        let savedCompanyId: string | undefined;
+        try { savedCompanyId = sessionStorage.getItem('ladybug-selected-company:' + data.session.user.id) || undefined; } catch { /* ignore */ }
+        loadWorkspace(data.session.user.id, savedCompanyId);
       } else {
         setLoadingWorkspace(false);
       }
@@ -329,10 +364,14 @@ useEffect(() => {
         if (event === 'SIGNED_IN' && session) {
           setUserEmail(session.user.email ?? '');
           setCurrentUserId(session.user.id);
-          loadWorkspace(session.user.id);
+          window.setTimeout(() => {
+            let savedCompanyId: string | undefined;
+            try { savedCompanyId = sessionStorage.getItem('ladybug-selected-company:' + session.user.id) || undefined; } catch { /* ignore */ }
+            void loadWorkspace(session.user.id, savedCompanyId);
+          }, 0);
         }
 
-        if (event === 'SIGNED_OUT' || !session) {
+        if (event === 'SIGNED_OUT' || (!session && event === 'INITIAL_SESSION')) {
           setWorkspace(null);
           setIsPlatformOwner(false);
           setCurrentUserId('');
@@ -401,6 +440,8 @@ useEffect(() => {
       <PlatformOwnerDashboard
         userEmail={userEmail}
         onOpenShop={(companyId) => {
+          try { sessionStorage.setItem('ladybug-selected-company:' + currentUserId, companyId); } catch { /* ignore */ }
+          setPageHistory([]);
           setPage('Dashboard');
           void loadWorkspace(currentUserId, companyId);
         }}
@@ -523,8 +564,7 @@ useEffect(() => {
                 <button
                   key={item.name}
                   onClick={() => {
-                    setPage(item.name);
-                    setMobileMenuOpen(false);
+                    navigateToPage(item.name);
                   }}
                   className={`drg-nav-button ${
                     page === item.name ? 'active' : ''
@@ -566,6 +606,8 @@ useEffect(() => {
               className="drg-logout-button"
               onClick={() => {
                 setWorkspace(null);
+                try { sessionStorage.removeItem('ladybug-selected-company:' + currentUserId); } catch { /* ignore */ }
+                setPageHistory([]);
                 setPage('Dashboard');
                 setError('');
               }}
@@ -603,6 +645,11 @@ useEffect(() => {
 </button>
             <div className="drg-mobile-brand">{workspace.logoUrl ? <img src={workspace.logoUrl} alt={workspace.companyName} /> : "LB"}</div>
 
+            {page !== 'Dashboard' && (
+              <button type="button" className="drg-page-back-button" onClick={goBack} aria-label="Go back to previous page">
+                <span aria-hidden="true">←</span><span>Back</span>
+              </button>
+            )}
             <div>
               <div className="drg-page-kicker">
                 {workspace.companyName} {t('workspace')}
@@ -634,7 +681,7 @@ useEffect(() => {
 
             <button
               className="drg-theme-shortcut"
-              onClick={() => setPage('Settings')}
+              onClick={() => navigateToPage('Settings')}
               title={t('themeAppearance')}
             >
               ◐
@@ -662,7 +709,7 @@ useEffect(() => {
             <Dashboard
               workspace={workspace}
               counts={counts}
-              setPage={setPage}
+              setPage={navigateToPage}
             />
           ) : page === 'Products' || page === 'Categories' ? (
             <ProductManager
