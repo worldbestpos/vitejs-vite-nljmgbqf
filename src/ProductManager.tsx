@@ -968,7 +968,7 @@ export default function ProductManager({
                           color: p.is_active ? '#267342' : '#a15b28',
                         }}
                       >
-                        {c.is_active ? tr('Active', 'सक्रिय') : tr('Inactive', 'निष्क्रिय')}
+                        {p.is_active ? tr('Active', 'सक्रिय') : tr('Inactive', 'निष्क्रिय')}
                       </span>
                     </td>
 
@@ -1108,7 +1108,7 @@ export default function ProductManager({
                     </td>
 
                     <td style={{ padding: 14 }}>
-                      {tr('Active', 'सक्रिय')}
+                      {c.is_active ? tr('Active', 'सक्रिय') : tr('Inactive', 'निष्क्रिय')}
                     </td>
 
                     <td style={{ padding: 14, whiteSpace: 'nowrap' }}>
