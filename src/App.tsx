@@ -197,8 +197,7 @@ useEffect(() => {
       const { data: ownerFlag, error: ownerCheckError } = await supabase.rpc('is_platform_owner');
       if (ownerCheckError) throw ownerCheckError;      const platformOwner = ownerFlag === true;
       setIsPlatformOwner(platformOwner);
-      if (platformOwner && selectedCompanyId) {
-        try { localStorage.setItem('ladybug-selected-company:' + userId, selectedCompanyId); } catch { /* ignore */ }
+      if (platformOwner && selectedCompanyId) {        try { localStorage.setItem('ladybug-selected-company:' + userId, selectedCompanyId); } catch { /* ignore */ }
       }
       if (!platformOwner) {
         try { localStorage.removeItem('ladybug-selected-company:' + userId); } catch { /* ignore */ }
@@ -397,8 +396,7 @@ useEffect(() => {
     setError('');
     const { data, error } = await supabase.auth.signInWithPassword({
       email,
-      password,
-    });
+      password,    });
 
     setLoading(false);
 
@@ -598,7 +596,6 @@ useEffect(() => {
                                ? 'Bag Barcodes'
                                : t(item.name.toLowerCase() as TranslationKey)}
                   </span>
-
                   {page === item.name && (
                     <span className="drg-nav-indicator" />
                   )}
@@ -797,8 +794,7 @@ useEffect(() => {
           ) : page === 'Shop Profile' ? (
             <ShopProfileSettings
               companyId={workspace.companyId}
-              onSaved={(updated) => { setWorkspace(current => current ? { ...current, companyName: updated.company_name, logoUrl: updated.logo_url || null, currency: updated.currency, defaultLanguage: updated.default_language === 'ne' ? 'ne' : 'en' } : current); setLanguage(updated.default_language === 'ne' ? 'ne' : 'en'); }}
-            />
+              onSaved={(updated) => { setWorkspace(current => current ? { ...current, companyName: updated.company_name, logoUrl: updated.logo_url || null, currency: updated.currency, defaultLanguage: updated.default_language === 'ne' ? 'ne' : 'en' } : current); setLanguage(updated.default_language === 'ne' ? 'ne' : 'en'); }}            />
           ) : page === 'Settings' ? (
             <ThemeSettings
               theme={theme}
@@ -858,7 +854,7 @@ function Dashboard({
         supabase.from('warehouse_inventory').select('warehouse_id,product_id,quantity_on_hand').eq('company_id',workspace.companyId)
       ]);
       const failed=branchError||warehouseError||branchStockError||warehouseStockError;if(failed)throw failed;
-      const rows:Array<{id:string;name:string;kind:'shop'|'head'|'warehouse';units:number;products:number}> = [];
+      const rows:Array<{id:string;branchId:string;name:string;kind:'shop'|'warehouse';units:number;products:number}> = [];
       const warehouseBranchIds=new Set((warehouseRows||[]).map((w:any)=>w.branch_id));
       for(const b of branchRows||[]){if(warehouseBranchIds.has(b.id))continue;const stock=(branchStock||[]).filter((x:any)=>x.branch_id===b.id);rows.push({id:b.id,branchId:b.id,name:b.branch_name,kind:'shop',units:stock.reduce((n:number,x:any)=>n+Number(x.quantity_on_hand||0),0),products:new Set(stock.filter((x:any)=>Number(x.quantity_on_hand||0)>0).map((x:any)=>x.product_id)).size});}
       for(const w of warehouseRows||[]){const stock=(warehouseStock||[]).filter((x:any)=>x.warehouse_id===w.id);rows.push({id:w.id,branchId:w.branch_id,name:w.warehouse_name,kind:'warehouse',units:stock.reduce((n:number,x:any)=>n+Number(x.quantity_on_hand||0),0),products:new Set(stock.filter((x:any)=>Number(x.quantity_on_hand||0)>0).map((x:any)=>x.product_id)).size});}
@@ -909,7 +905,7 @@ function Dashboard({
       {locationError && <div className="drg-error">{locationError}</div>}
       <section className="lb-location-grid">
         {locationsLoading ? <article className="lb-location-empty">Loading shop and warehouse stock…</article> : locations.length===0 ? <article className="lb-location-empty">No active shops or warehouses found.</article> : locations.map(location => <article className="lb-location-card" key={location.id}>
-          <div className="lb-location-top"><span className="lb-location-icon">{location.kind==='warehouse'?'🚚':location.kind==='head'?'⌂':'🏪'}</span><span className="lb-location-type">{location.kind==='warehouse'?'WAREHOUSE':location.kind==='head'?'HEAD OFFICE':'SHOP'}</span></div>
+          <div className="lb-location-top"><span className="lb-location-icon">{location.kind==='warehouse'?'🚚':'🏪'}</span><span className="lb-location-type">{location.kind==='warehouse'?'WAREHOUSE':'SHOP'}</span></div>
           <h3>{location.name}</h3>
           <div className="lb-location-stats"><div><strong>{location.units.toLocaleString()}</strong><small>Stock units</small></div><div><strong>{location.products.toLocaleString()}</strong><small>Products stocked</small></div></div>
           {location.kind==='warehouse' ? <button onClick={()=>{onSelectBranch(location.branchId);setPage('Warehouse & Imports');}}>Manage warehouse & transfers ↗</button> : <button onClick={()=>onSelectBranch(location.branchId)}>Open this shop ↗</button>}
@@ -997,8 +993,7 @@ function ThemeSettings({
               {language === 'en'
                 ? 'Choose the language for your POS workspace.'
                 : 'आफ्नो POS कार्यस्थलको भाषा छान्नुहोस्।'}
-            </p>
-          </div>
+            </p>          </div>
         </div>
 
         <label className="drg-label" htmlFor="drg-language-select">
