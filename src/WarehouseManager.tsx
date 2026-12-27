@@ -83,7 +83,7 @@ export default function WarehouseManager({ companyId, branchId, currency, canMan
     setWarehouses((w.data || []) as Warehouse[]);
     setBranches((b.data || []) as Branch[]);
     const centralBranchId = (w.data || []).find((item: Warehouse) => item.id === (warehouseId || w.data?.[0]?.id))?.branch_id || branchId;
-    const availableShops = (b.data || []).filter((item: Branch) => item.id !== centralBranchId);
+    const availableShops = (b.data || []) as Branch[];
     setDestination(current => current && current !== centralBranchId ? current : availableShops[0]?.id || '');
     setSourceBranch(current => current && current !== centralBranchId ? current : availableShops[0]?.id || '');
     setStock((s.data || []) as Stock[]);
@@ -280,7 +280,7 @@ export default function WarehouseManager({ companyId, branchId, currency, canMan
       </form>}
       {tab === 'transfer' && <form onSubmit={transfer} style={panel}>
         <h3 style={{ marginTop: 0 }}>Move stock between warehouse and shops</h3>
-        <Field label="Transfer direction"><select value={transferMode} onChange={e => { const mode = e.target.value as 'warehouse-to-shop' | 'shop-to-warehouse' | 'shop-to-shop'; const shops = branches.filter(b => b.id !== warehouseBranchId); setTransferMode(mode); setTransferColorId(''); if (mode === 'shop-to-shop') { setSourceBranch(shops[0]?.id || ''); setDestination(shops[1]?.id || ''); } else if (mode === 'shop-to-warehouse') { setSourceBranch(shops[0]?.id || ''); } else { setDestination(shops[0]?.id || ''); } }} style={field}><option value="warehouse-to-shop">Warehouse → Shop</option><option value="shop-to-warehouse">Shop → Warehouse</option><option value="shop-to-shop">Shop → Shop</option></select></Field>
+        <Field label="Transfer direction"><select value={transferMode} onChange={e => { const mode = e.target.value as 'warehouse-to-shop' | 'shop-to-warehouse' | 'shop-to-shop'; const shops = branches; setTransferMode(mode); setTransferColorId(''); if (mode === 'shop-to-shop') { setSourceBranch(shops[0]?.id || ''); setDestination(shops[1]?.id || ''); } else if (mode === 'shop-to-warehouse') { setSourceBranch(shops[0]?.id || ''); } else { setDestination(shops[0]?.id || ''); } }} style={field}><option value="warehouse-to-shop">Warehouse → Shop</option><option value="shop-to-warehouse">Shop → Warehouse</option><option value="shop-to-shop">Shop → Shop</option></select></Field>
         <div style={grid}>
           <Field label="Product"><select required value={transferProduct} onChange={e => {setTransferProduct(e.target.value);setTransferColorId('');}} style={field}><option value="">Choose product</option>{products.map(p => <option key={p.id} value={p.id}>{p.product_name}</option>)}</select></Field>
           <Field label="Quantity"><input required type="number" min="0.001" step="0.001" value={transferQty} onChange={e => setTransferQty(e.target.value)} style={field}/></Field>
