@@ -232,19 +232,22 @@ export default function ProductManager({
 
       // Recover safely if an earlier attempt inserted the product but failed before colours were saved.
       if (!savedProductId && payload.sku) {
-        const { data: skuMatch, error: skuLookupError } = await supabase
+        // SKU uniqueness is enforced by the database. Check case-insensitively first
+        // so a differently-cased SKU cannot fall through to a raw 23505 error.
+        const { data: skuMatches, error: skuLookupError } = await supabase
           .from('products')
-          .select('id,product_name,is_active')
+          .select('id,product_name,is_active,sku')
           .eq('company_id', companyId)
-          .eq('sku', payload.sku)
-          .maybeSingle();
+          .ilike('sku', payload.sku)
+          .limit(2);
         if (skuLookupError) throw skuLookupError;
+        const skuMatch = skuMatches?.[0];
         if (skuMatch) {
           if (!skuMatch.is_active) {
-            throw new Error('This SKU already belongs to a deleted product (' + skuMatch.product_name + '). Restore and edit that product, or use a different SKU.');
+            throw new Error('SKU "' + payload.sku + '" already belongs to deleted product "' + skuMatch.product_name + '". Restore that product and edit it, or enter a different SKU.');
           }
           if (skuMatch.product_name.trim().toLocaleLowerCase() !== payload.product_name.toLocaleLowerCase()) {
-            throw new Error('SKU "' + payload.sku + '" is already used by "' + skuMatch.product_name + '". Use a unique SKU, or edit that existing product to add its colours.');
+            throw new Error('SKU "' + payload.sku + '" is already used by "' + skuMatch.product_name + '". Open that product and edit it to add these colours. Do not create a second product with the same SKU.');
           }
           savedProductId = skuMatch.id;
           reusedExisting = true;
@@ -258,8 +261,14 @@ export default function ProductManager({
         result = await supabase.from('products').insert(payload).select('id').single();
       }
       if (result.error) {
-        if (result.error.code === '23505' && String(result.error.message).includes('products_company_sku_uq')) {
-          throw new Error('This SKU is already registered in this business. Open the existing product and add the colours there; one SKU should have one product record with multiple colours.');
+        if (result.error.code === '23505') {
+          const { data: duplicate } = payload.sku
+            ? await supabase.from('products').select('product_name,sku,is_active').eq('company_id', companyId).ilike('sku', payload.sku).limit(1).maybeSingle()
+            : { data: null };
+          if (duplicate) {
+            throw new Error('Cannot save: SKU "' + payload.sku + '" already belongs to "' + duplicate.product_name + '". Edit that existing product to add colours, or use a different SKU.');
+          }
+          throw new Error('Cannot save because this SKU or barcode is already used by another product. Check both fields and try again.');
         }
         throw result.error;
       }
@@ -836,9 +845,9 @@ export default function ProductManager({
                       <span title={color.color_name || 'Colour preview'} style={{ width: 38, height: 38, borderRadius: 9, background: color.color_name.trim() ? detected : color.color_hex, border: '1px solid #cbd5e1', display: 'inline-block' }} />
                       <select aria-label="Stock location" value={color.location_id} style={field} onChange={(e) => setColorOptions(colorOptions.map((item, i) => i === index ? { ...item, location_id: e.target.value, location_type: stockLocations.find((l) => l.id === e.target.value)?.type || 'warehouse' } : item))}><option value="">Choose shop / warehouse</option>{stockLocations.map((loc) => <option key={loc.id} value={loc.id}>{loc.type === 'branch' ? 'Shop' : 'Warehouse'} — {loc.label}</option>)}</select>
                       <input aria-label="Colour stock quantity" type="number" min="0" step="1" placeholder="Quantity" value={color.quantity} style={field} onChange={(e) => setColorOptions(colorOptions.map((item, i) => i === index ? { ...item, quantity: e.target.value } : item))} />
-                      <button type="button" disabled={savingColorIndex === index || !editingId || !color.id} style={{ ...button, padding: '9px 12px', background: !editingId || !color.id ? '#cbd5e1' : '#17643c', color: 'white', whiteSpace: 'nowrap' }} onClick={() => void saveColorStock(index)}>{savingColorIndex === index ? 'Saving…' : 'Save stock'}</button>
+                      <button type="button" disabled={savingColorIndex === index} style={{ ...button, padding: '9px 12px', background: savingColorIndex === index ? '#cbd5e1' : '#17643c', color: 'white', whiteSpace: 'nowrap', cursor: savingColorIndex === index ? 'wait' : 'pointer' }} onClick={() => void saveColorStock(index)}>{savingColorIndex === index ? 'Saving…' : 'Save stock'}</button>
                       <button type="button" aria-label="Remove colour" title="Remove colour" style={{ ...button, padding: 8, background: '#fff1f0', color: '#b42318' }} onClick={() => setColorOptions(colorOptions.filter((_, i) => i !== index))}>×</button>
-                      <div style={{ gridColumn: '1 / -1', fontSize: 12, color: '#64748b' }}>Current saved stock at selected location: <strong>{currentQty}</strong> pieces. Save Product first; then each saved colour's stock button becomes active.</div>
+                      <div style={{ gridColumn: '1 / -1', fontSize: 12, color: '#64748b' }}>Current saved stock at selected location: <strong>{currentQty}</strong> pieces. Save the product first to create its colour record; then use Save stock to record the quantity at this location.</div>
                     </div>;
                   })}
                 </div>
