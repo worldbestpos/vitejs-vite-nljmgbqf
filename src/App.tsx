@@ -201,10 +201,10 @@ useEffect(() => {
       const platformOwner = ownerFlag === true;
       setIsPlatformOwner(platformOwner);
       if (platformOwner && selectedCompanyId) {
-        try { sessionStorage.setItem('ladybug-selected-company:' + userId, selectedCompanyId); } catch { /* ignore */ }
+        try { localStorage.setItem('ladybug-selected-company:' + userId, selectedCompanyId); } catch { /* ignore */ }
       }
       if (!platformOwner) {
-        try { sessionStorage.removeItem('ladybug-selected-company:' + userId); } catch { /* ignore */ }
+        try { localStorage.removeItem('ladybug-selected-company:' + userId); } catch { /* ignore */ }
       }
 
       if (platformOwner && !selectedCompanyId) {
@@ -350,7 +350,7 @@ useEffect(() => {
         setUserEmail(data.session.user.email ?? '');
         setCurrentUserId(data.session.user.id);
         let savedCompanyId: string | undefined;
-        try { savedCompanyId = sessionStorage.getItem('ladybug-selected-company:' + data.session.user.id) || undefined; } catch { /* ignore */ }
+        try { savedCompanyId = localStorage.getItem('ladybug-selected-company:' + data.session.user.id) || undefined; } catch { /* ignore */ }
         loadWorkspace(data.session.user.id, savedCompanyId);
       } else {
         setLoadingWorkspace(false);
@@ -366,7 +366,7 @@ useEffect(() => {
           setCurrentUserId(session.user.id);
           window.setTimeout(() => {
             let savedCompanyId: string | undefined;
-            try { savedCompanyId = sessionStorage.getItem('ladybug-selected-company:' + session.user.id) || undefined; } catch { /* ignore */ }
+            try { savedCompanyId = localStorage.getItem('ladybug-selected-company:' + session.user.id) || undefined; } catch { /* ignore */ }
             void loadWorkspace(session.user.id, savedCompanyId);
           }, 0);
         }
@@ -422,7 +422,7 @@ useEffect(() => {
     setPage('Dashboard');
     setPageHistory([]);
     try {
-      sessionStorage.removeItem('ladybug-selected-company:' + currentUserId);
+      localStorage.removeItem('ladybug-selected-company:' + currentUserId);
       sessionStorage.removeItem('ladybug-active-page');
       sessionStorage.removeItem('ladybug-page-history');
     } catch { /* ignore */ }
@@ -446,7 +446,7 @@ useEffect(() => {
       <PlatformOwnerDashboard
         userEmail={userEmail}
         onOpenShop={(companyId) => {
-          try { sessionStorage.setItem('ladybug-selected-company:' + currentUserId, companyId); } catch { /* ignore */ }
+          try { localStorage.setItem('ladybug-selected-company:' + currentUserId, companyId); } catch { /* ignore */ }
           setPageHistory([]);
           setPage('Dashboard');
           void loadWorkspace(currentUserId, companyId);
@@ -612,7 +612,7 @@ useEffect(() => {
               className="drg-logout-button"
               onClick={() => {
                 setWorkspace(null);
-                try { sessionStorage.removeItem('ladybug-selected-company:' + currentUserId); } catch { /* ignore */ }
+                try { localStorage.removeItem('ladybug-selected-company:' + currentUserId); } catch { /* ignore */ }
                 setPageHistory([]);
                 setPage('Dashboard');
                 setError('');
