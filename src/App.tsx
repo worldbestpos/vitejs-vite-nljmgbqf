@@ -672,8 +672,8 @@ useEffect(() => {
           </div>
 
           <div className="drg-topbar-right">
-          {workspace.role === 'owner' && workspace.companyName === 'LADYBUG Bags Store' && <OwnerNotificationBell companyId={workspace.companyId} ownerId={currentUserId} />}
-          {workspace.role !== 'owner' && workspace.companyName === 'LADYBUG Bags Store' && !workspace.permissions.includes('staff.finance.manage') && <StaffNotificationBell companyId={workspace.companyId} staffId={currentUserId} />}
+          {workspace.role === 'owner' && <OwnerNotificationBell companyId={workspace.companyId} ownerId={currentUserId} />}
+          {workspace.role !== 'owner' && <StaffNotificationBell companyId={workspace.companyId} staffId={currentUserId} />}
           <select
   className="drg-layout-select"
   value={layoutMode}
