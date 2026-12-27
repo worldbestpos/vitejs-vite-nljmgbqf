@@ -132,7 +132,7 @@ export default function ProductManager({
   async function loadData() {
     setError('');
 
-    const [p, c] = await Promise.all([
+    const [p, c, colors] = await Promise.all([
       supabase
         .from('products')
         .select('*')
