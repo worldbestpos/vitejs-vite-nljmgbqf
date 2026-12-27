@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { supabase } from './supabase';
 import './PlatformOwnerDashboard.css';
 
@@ -50,7 +50,6 @@ export default function PlatformOwnerDashboard({userEmail,onOpenShop}:{userEmail
  const shopCards=locations.filter(x=>x.kind==='shop');
  const warehouseCards=locations.filter(x=>x.kind==='warehouse');
  const totalUnits=locations.reduce((n,x)=>n+x.units,0);
- const totalLocationProducts=useMemo(()=>new Set(locations.flatMap(x=>x.products?[x.id+':'+x.products]:[])).size,[locations]);
  const currency=company?.currency||'NPR';
  const firstBranch=branches.find(x=>x.is_head_office)||branches[0];
  return <div className="platform-page lb-owner-network">
