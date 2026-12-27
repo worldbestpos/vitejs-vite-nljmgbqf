@@ -3,7 +3,7 @@ export type PendingOfflineSale = {
   companyId: string;
   branchId: string;
   customerId: string | null;
-  items: { product_id: string; quantity: number }[];
+  items: { product_id: string; quantity: number; color_option_id?: string | null }[];
   paidAmount: number;
   paymentMethod: string;
   createdAt: string;
