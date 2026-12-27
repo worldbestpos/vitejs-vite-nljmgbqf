@@ -61,6 +61,7 @@ export default function InventoryManager({
   const [transferNotes, setTransferNotes] = useState('');
   const [transferring, setTransferring] = useState(false);
   const [stocks, setStocks] = useState<Stock[]>([]);
+  const [warehouseUnits, setWarehouseUnits] = useState(0);
   const [movements, setMovements] = useState<Movement[]>([]);
 
   const [productId, setProductId] = useState('');
@@ -98,7 +99,7 @@ export default function InventoryManager({
     setLoading(true);
     setError('');
 
-    const [productResult, stockResult, movementResult, branchResult] = await Promise.all([
+    const [productResult, stockResult, movementResult, branchResult, warehouseResult] = await Promise.all([
       supabase
         .from('products')
         .select('id, product_name, sku, unit, purchase_price')
@@ -130,6 +131,7 @@ export default function InventoryManager({
         .eq('company_id', companyId)
         .eq('is_active', true)
         .order('branch_name'),
+      supabase.from('warehouse_inventory').select('quantity_on_hand').eq('company_id',companyId),
     ]);
 
     if (productResult.error) {
@@ -150,6 +152,9 @@ export default function InventoryManager({
       });
       setReorderValues(values);
     }
+
+    if (warehouseResult.error) setError(warehouseResult.error.message);
+    else setWarehouseUnits((warehouseResult.data||[]).reduce((sum:any,row:any)=>sum+Number(row.quantity_on_hand||0),0));
 
     if (branchResult.error) {
       setError(branchResult.error.message);
@@ -427,8 +432,8 @@ export default function InventoryManager({
         </h2>
         <p style={muted}>
           {tr(
-            'Manage stock, reorder levels and stock movements for your branch.',
-            'आफ्नो शाखाको स्टक, पुनः अर्डर स्तर र स्टक कारोबार व्यवस्थापन गर्नुहोस्।'
+            'Shop stock is shown separately from central warehouse stock. Transfer warehouse items to a shop before selling them.',
+            'पसलको स्टक र केन्द्रीय गोदामको स्टक छुट्टाछुट्टै देखाइन्छ। बिक्री गर्नुअघि गोदामबाट पसलमा सामान सार्नुहोस्।'
           )}
         </p>
       </div>
@@ -442,6 +447,11 @@ export default function InventoryManager({
         <div style={statCard}>
           <small>{tr('Total Units in Stock', 'स्टकमा रहेका कुल एकाइ')}</small>
           <h2>{totalUnits.toLocaleString(ne ? 'ne-NP' : 'en-IN')}</h2>
+        </div>
+
+        <div style={statCard}>
+          <small>{tr('Central warehouse units (separate)', 'केन्द्रीय गोदाम स्टक (छुट्टै)')}</small>
+          <h2>{warehouseUnits.toLocaleString(ne ? 'ne-NP' : 'en-IN')}</h2>
         </div>
 
         <div style={statCard}>
