@@ -61,7 +61,6 @@ export default function WarehouseManager({ companyId, branchId, currency, canMan
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
-  const warehouseBranchId = warehouses.find(w => w.id === warehouseId)?.branch_id || branchId;
   const shopBranches = branches;
   const money = (n: number) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: currency || 'NPR', maximumFractionDigits: 2 }).format(Number(n || 0));
   const totalCost = useMemo(() => Math.max(0,Number(costs.goods)||0)*Math.max(0,Number(exchangeRate)||0)+Object.entries(costs).filter(([key])=>key!=='goods').reduce((sum,[,v])=>sum+Math.max(0,Number(v)||0),0), [costs,exchangeRate]);
