@@ -10,7 +10,7 @@ type Props = {
   currency: string;
 };
 
-type ColorVariant = { id: string; color_name: string; color_hex: string; stock: number };
+type ColorVariant = { id: string; color_name: string; color_hex: string; stock: number; warehouseStock?: number };
 
 type Product = {
   id: string;
@@ -22,6 +22,7 @@ type Product = {
   tax_rate: number;
   track_stock: boolean;
   stock: number;
+  warehouseStock?: number;
   colorVariants?: ColorVariant[];
 };
 
@@ -157,7 +158,7 @@ export default function SalesManager({ companyId, branchId, currency }: Props) {
     setError('');
 
     try {
-      const [productResult, stockResult, customerResult, salesResult, colorOptionsResult, colorStockResult] =
+      const [productResult, stockResult, customerResult, salesResult, colorOptionsResult, colorStockResult, warehouseResult, warehouseColorResult] =
         await Promise.all([
           supabase
             .from('products')
@@ -189,6 +190,8 @@ export default function SalesManager({ companyId, branchId, currency }: Props) {
 
           supabase.from('product_color_options').select('id,product_id,color_name,color_hex').eq('company_id', companyId),
           supabase.from('product_color_inventory').select('color_option_id,quantity_on_hand').eq('company_id', companyId).eq('location_type', 'branch').eq('branch_id', branchId),
+          supabase.from('warehouse_inventory').select('product_id,quantity_on_hand').eq('company_id',companyId).in('warehouse_id', (await supabase.from('warehouses').select('id').eq('company_id',companyId).eq('branch_id',branchId)).data?.map((w:any)=>w.id)||[]),
+          supabase.from('product_color_inventory').select('color_option_id,quantity_on_hand').eq('company_id',companyId).eq('location_type','warehouse').in('warehouse_id',(await supabase.from('warehouses').select('id').eq('company_id',companyId).eq('branch_id',branchId)).data?.map((w:any)=>w.id)||[]),
         ]);
 
       if (productResult.error) throw productResult.error;
@@ -197,6 +200,8 @@ export default function SalesManager({ companyId, branchId, currency }: Props) {
       if (salesResult.error) throw salesResult.error;
       if (colorOptionsResult.error) throw colorOptionsResult.error;
       if (colorStockResult.error) throw colorStockResult.error;
+      if (warehouseResult.error) throw warehouseResult.error;
+      if (warehouseColorResult.error) throw warehouseColorResult.error;
 
       // Load the product costs for the sales displayed in history.
       const saleIds = (salesResult.data || []).map(
@@ -227,10 +232,13 @@ export default function SalesManager({ companyId, branchId, currency }: Props) {
       );
 
       const colorStockMap = new Map((colorStockResult.data || []).map((row: any) => [row.color_option_id, Number(row.quantity_on_hand || 0)]));
+      const warehouseColorMap = new Map((warehouseColorResult.data || []).map((row:any)=>[row.color_option_id,Number(row.quantity_on_hand||0)]));
+      const warehouseStockMap = new Map<string,number>();
+      for(const row of warehouseResult.data||[]) warehouseStockMap.set(row.product_id,(warehouseStockMap.get(row.product_id)||0)+Number(row.quantity_on_hand||0));
       const colorsByProduct = new Map<string, ColorVariant[]>();
       for (const color of colorOptionsResult.data || []) {
         const list = colorsByProduct.get(color.product_id) || [];
-        list.push({ id: color.id, color_name: color.color_name, color_hex: color.color_hex, stock: Number(colorStockMap.get(color.id) || 0) });
+        list.push({ id: color.id, color_name: color.color_name, color_hex: color.color_hex, stock: Number(colorStockMap.get(color.id) || 0), warehouseStock: Number(warehouseColorMap.get(color.id)||0) });
         colorsByProduct.set(color.product_id, list);
       }
       const catalogueProducts = (productResult.data || []).map((p: any) => ({
@@ -238,6 +246,7 @@ export default function SalesManager({ companyId, branchId, currency }: Props) {
         selling_price: Number(p.selling_price || 0),
         tax_rate: Number(p.tax_rate || 0),
         stock: Number(stockMap.get(p.id) || 0),
+        warehouseStock: Number(warehouseStockMap.get(p.id)||0),
         colorVariants: colorsByProduct.get(p.id) || [],
       }));
       setProducts(catalogueProducts);
@@ -944,17 +953,17 @@ export default function SalesManager({ companyId, branchId, currency }: Props) {
 
                     {product.colorVariants?.length ? (
                       <div style={{ display: 'grid', gap: 7 }}>
-                        <small style={styles.muted}>Colours and remaining stock</small>
+                        <small style={styles.muted}>Shop stock (warehouse stock is separate until transferred)</small>
                         {product.colorVariants.map(variant => (
                           <button key={variant.id} style={{ ...styles.secondaryButton, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, opacity: variant.stock <= 0 ? .55 : 1 }} onClick={() => addToCart(product, variant)} disabled={variant.stock <= 0}>
                             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}><i style={{ width: 13, height: 13, borderRadius: '50%', background: variant.color_hex, border: '1px solid #aab3bf' }} />{variant.color_name}</span>
-                            <b>{variant.stock} pcs</b>
+                            <b>{variant.stock} pcs in shop{variant.warehouseStock ? ' · '+variant.warehouseStock+' in warehouse' : ''}</b>
                           </button>
                         ))}
                       </div>
                     ) : (
                       <>
-                        <span style={styles.muted}>{product.track_stock ? `${tr('Stock:', 'स्टक:')} ${product.stock}` : tr('Stock not tracked', 'स्टक ट्र्याक गरिएको छैन')}</span>
+                        <span style={styles.muted}>{product.track_stock ? `${tr('Shop stock:', 'पसल स्टक:')} ${product.stock}${product.warehouseStock ? ' · Warehouse: '+product.warehouseStock : ''}` : tr('Stock not tracked', 'स्टक ट्र्याक गरिएको छैन')}</span>
                         <button style={styles.secondaryButton} onClick={() => addToCart(product)} disabled={product.track_stock && product.stock <= 0}>
                           {product.track_stock && product.stock <= 0 ? tr('Out of stock', 'स्टक सकियो') : tr('Add to bill', 'बिलमा थप्नुहोस्')}
                         </button>
