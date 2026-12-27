@@ -20,8 +20,8 @@ const BACKUP_TABLES=[
 ] as const;
 const CONFLICTS:Record<string,string>={company_members:'company_id,user_id',branch_memberships:'branch_id,user_id',branch_inventory:'branch_id,product_id',warehouse_inventory:'warehouse_id,product_id',staff_compensation_settings:'company_id,user_id',company_settings:'company_id'};
 
-export default function OwnerControlCenter({companyId,currency,ownerId}:{companyId:string;currency:string;ownerId:string}){
- const [tab,setTab]=useState<'overview'|'personal'|'reminders'|'backup'>('overview');
+export default function OwnerControlCenter({companyId,currency,ownerId,initialTab='overview'}:{companyId:string;currency:string;ownerId:string;initialTab?:'overview'|'personal'|'reminders'|'backup'}){
+ const [tab,setTab]=useState<'overview'|'personal'|'reminders'|'backup'>(initialTab);
  const [branches,setBranches]=useState<Branch[]>([]);
  const [branchFilter,setBranchFilter]=useState('all');
  const [summary,setSummary]=useState({units:0,stockValue:0,sales:0,grossMargin:0,expenses:0,profit:0,staff:0,shops:0,losses:0,damagedBags:0,writeOffBags:0,repairCosts:0,returnedBags:0,refunds:0,refundsPending:0,warehouseLosses:0});
