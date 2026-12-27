@@ -16,6 +16,8 @@ type Category = {
   is_active: boolean;
 };
 
+type ProductColorOption = { id?: string; color_name: string; color_hex: string; is_available: boolean };
+
 type Product = {
   id: string;
   product_name: string;
@@ -103,6 +105,8 @@ export default function ProductManager({
 
   const [tab, setTab] = useState(initialTab);
   const [products, setProducts] = useState<Product[]>([]);
+  const [productColors, setProductColors] = useState<(ProductColorOption & { product_id: string })[]>([]);
+  const [colorOptions, setColorOptions] = useState<ProductColorOption[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [search, setSearch] = useState('');
   const [showForm, setShowForm] = useState(false);
@@ -139,6 +143,7 @@ export default function ProductManager({
         .select('*')
         .eq('company_id', companyId)
         .order('name'),
+      supabase.from('product_color_options').select('*').eq('company_id', companyId),
     ]);
 
     if (p.error) setError(p.error.message);
@@ -146,11 +151,14 @@ export default function ProductManager({
 
     if (c.error) setError(c.error.message);
     else setCategories((c.data || []) as Category[]);
+    if (colors.error) setError(colors.error.message);
+    else setProductColors((colors.data || []) as (ProductColorOption & { product_id: string })[]);
   }
 
   function startNewProduct() {
     setEditingId(null);
     setProductForm(emptyProduct);
+    setColorOptions([]);
     setShowForm(true);
     setMessage('');
     setError('');
@@ -158,6 +166,7 @@ export default function ProductManager({
 
   function editProduct(p: Product) {
     setEditingId(p.id);
+    setColorOptions(productColors.filter((color) => color.product_id === p.id).map(({ color_name, color_hex, is_available }) => ({ color_name, color_hex, is_available })));
     setProductForm({
       product_name: p.product_name,
       sku: p.sku || '',
@@ -207,19 +216,39 @@ export default function ProductManager({
     }
 
     const result = editingId
-      ? await supabase
-          .from('products')
-          .update(payload)
-          .eq('id', editingId)
-          .eq('company_id', companyId)
-      : await supabase.from('products').insert(payload);
-
-    setBusy(false);
+      ? await supabase.from('products').update(payload).eq('id', editingId).eq('company_id', companyId)
+      : await supabase.from('products').insert(payload).select('id').single();
 
     if (result.error) {
+      setBusy(false);
       setError(result.error.message);
       return;
     }
+    const savedProductId = editingId || (result.data as { id: string } | null)?.id;
+    if (!savedProductId) {
+      setBusy(false);
+      setError('Product saved, but its ID could not be confirmed. Please reopen and check it.');
+      return;
+    }
+    const removeOldColors = await supabase.from('product_color_options').delete().eq('product_id', savedProductId).eq('company_id', companyId);
+    if (removeOldColors.error) {
+      setBusy(false);
+      setError('Product saved, but color options could not be updated: ' + removeOldColors.error.message);
+      return;
+    }
+    const validColors = colorOptions.filter((color) => color.color_name.trim());
+    if (validColors.length) {
+      const colorSave = await supabase.from('product_color_options').insert(validColors.map((color) => ({
+        company_id: companyId, product_id: savedProductId, color_name: color.color_name.trim(),
+        color_hex: color.color_hex, is_available: color.is_available,
+      })));
+      if (colorSave.error) {
+        setBusy(false);
+        setError('Product saved, but color options could not be saved: ' + colorSave.error.message);
+        return;
+      }
+    }
+    setBusy(false);
 
     setMessage(
       editingId
@@ -230,6 +259,7 @@ export default function ProductManager({
     setShowForm(false);
     setEditingId(null);
     setProductForm(emptyProduct);
+    setColorOptions([]);
     await loadData();
   }
 
@@ -713,6 +743,22 @@ export default function ProductManager({
                 </label>
               </div>
 
+              <section style={{ marginTop: 18, padding: 16, border: '1px solid #dce8df', borderRadius: 10, background: '#f7fbf8' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                  <div><strong>Product colours</strong><div style={{ fontSize: 12, color: '#64748b', marginTop: 3 }}>Add each colour and mark whether it is currently available.</div></div>
+                  <button type="button" style={{ ...button, background: '#17643c', color: 'white' }} onClick={() => setColorOptions([...colorOptions, { color_name: '', color_hex: '#64748b', is_available: true }])}>+ Add colour</button>
+                </div>
+                {colorOptions.length === 0 && <p style={{ color: '#718096', fontSize: 13, marginBottom: 0 }}>No colours added yet. Add colours such as Black, Brown, Beige or Red.</p>}
+                <div style={{ display: 'grid', gap: 9, marginTop: 12 }}>
+                  {colorOptions.map((color, index) => <div key={index} style={{ display: 'grid', gridTemplateColumns: 'minmax(120px,1fr) 54px minmax(145px,auto) 38px', alignItems: 'center', gap: 9, background: 'white', padding: 9, border: '1px solid #e2e8f0', borderRadius: 9 }}>
+                    <input aria-label="Colour name" placeholder="Colour name (e.g. Black)" value={color.color_name} style={field} onChange={(e) => setColorOptions(colorOptions.map((item, i) => i === index ? { ...item, color_name: e.target.value } : item))} />
+                    <input aria-label="Choose colour" type="color" value={color.color_hex} style={{ width: 48, height: 40, padding: 2, border: '1px solid #dce2ea', borderRadius: 8, background: 'white' }} onChange={(e) => setColorOptions(colorOptions.map((item, i) => i === index ? { ...item, color_hex: e.target.value } : item))} />
+                    <label style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 13, color: color.is_available ? '#17643c' : '#b42318', fontWeight: 600 }}><input type="checkbox" checked={color.is_available} onChange={(e) => setColorOptions(colorOptions.map((item, i) => i === index ? { ...item, is_available: e.target.checked } : item))} />{color.is_available ? 'In stock / Available' : 'Out of stock'}</label>
+                    <button type="button" aria-label="Remove colour" title="Remove colour" style={{ ...button, padding: 8, background: '#fff1f0', color: '#b42318' }} onClick={() => setColorOptions(colorOptions.filter((_, i) => i !== index))}>×</button>
+                  </div>)}
+                </div>
+              </section>
+
               <div style={{ display: 'flex', gap: 10, marginTop: 20 }}>
                 <button
                   disabled={busy}
@@ -786,6 +832,9 @@ export default function ProductManager({
                       <div style={{ color: '#8a94a4', fontSize: 12 }}>
                         {categories.find((c) => c.id === p.category_id)
                           ?.name || tr('Uncategorized', 'श्रेणी छैन')}
+                      </div>
+                      <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', marginTop: 7 }}>
+                        {productColors.filter((color) => color.product_id === p.id).map((color) => <span key={color.id || color.color_name} title={color.color_name + (color.is_available ? ' — available' : ' — out of stock')} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '3px 7px', borderRadius: 20, border: '1px solid #e2e8f0', background: color.is_available ? '#effaf3' : '#fff1f0', color: color.is_available ? '#17643c' : '#b42318', fontSize: 11 }}><span style={{ width: 11, height: 11, borderRadius: '50%', background: color.color_hex, border: '1px solid #cbd5e1' }} />{color.color_name} · {color.is_available ? 'Available' : 'Out'}</span>)}
                       </div>
                     </td>
 
