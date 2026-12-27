@@ -21,3 +21,30 @@
 .platform-page{color:#14251a}
 
 .platform-shop-card{display:block;width:100%;font:inherit;cursor:pointer}.platform-shop-card:focus-visible{outline:3px solid #9a7be5;outline-offset:3px}.platform-shop-card-actions{display:flex;justify-content:flex-end;margin-top:14px;padding-top:12px;border-top:1px solid #f0edf4}.platform-delete-shop-button{border:1px solid #f0b8bf;border-radius:9px;padding:9px 12px;background:#fff1f2;color:#b42335;font-size:11px;font-weight:800;cursor:pointer}.platform-delete-shop-button:disabled{opacity:.55;cursor:wait}
+
+
+/* Fixed one-business owner network */
+.lb-owner-network .platform-header{background:linear-gradient(120deg,#071b13,#104a31 58%,#168354)}
+.lb-owner-network .platform-brand-mark{color:#0e7046;background:linear-gradient(135deg,#fff,#d7f5e7)}
+.lb-owner-network .platform-eyebrow{color:#15945b}
+.lb-owner-network .platform-header .platform-eyebrow{color:#b5f4d2}
+.lb-owner-kpis{grid-template-columns:repeat(4,minmax(0,1fr))}
+.lb-network-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.lb-network-card{background:var(--surface,#fff);border:1px solid var(--border,#e4e9e5);border-radius:18px;padding:20px;display:flex;flex-direction:column;gap:13px;min-width:0;box-shadow:0 8px 24px rgba(8,44,27,.05)}
+.lb-network-card-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.lb-network-icon{width:46px;height:46px;display:grid;place-items:center;border-radius:14px;background:rgba(21,148,91,.12);font-size:22px}
+.lb-network-kind{font-size:9px;font-weight:900;letter-spacing:.12em;color:#138650;text-align:right}
+.lb-network-card h3{font-size:19px;margin:0;color:var(--text-h,#17251d);overflow-wrap:anywhere}
+.lb-network-card>p{font-size:11px;color:var(--text-muted,#748078);margin:0;min-height:28px}
+.lb-network-stock{display:grid;grid-template-columns:1fr 1fr;border-top:1px solid var(--border,#e4e9e5);border-bottom:1px solid var(--border,#e4e9e5);padding:13px 0;gap:12px}
+.lb-network-stock>div{display:flex;flex-direction:column;gap:3px}
+.lb-network-stock strong{font-size:25px;font-weight:900;color:var(--text-h,#17251d)}
+.lb-network-stock small{font-size:10px;color:var(--text-muted,#748078)}
+.lb-network-card>button{margin-top:auto;width:100%;border:0;border-radius:11px;background:#117c4c;color:white;padding:12px;font-size:12px;font-weight:800;cursor:pointer}
+.lb-network-card>button:hover{background:#0c603a}
+.lb-warehouse-card{border-color:#b4d9c3;background:linear-gradient(145deg,var(--surface,#fff),rgba(21,148,91,.055))}
+.lb-owner-personal{display:flex;align-items:center;justify-content:space-between;gap:18px;padding:22px;border:1px solid var(--border,#e4e9e5);border-radius:18px;background:var(--surface,#fff)}
+.lb-owner-personal h2{font-size:19px;margin:5px 0}
+.lb-owner-personal p{font-size:12px;color:var(--text-muted,#748078);margin:0;max-width:680px;line-height:1.6}
+@media(max-width:900px){.lb-network-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.lb-owner-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:580px){.lb-network-grid{grid-template-columns:1fr}.lb-owner-personal{align-items:stretch;flex-direction:column}.lb-owner-personal .platform-primary-button{width:100%}.lb-owner-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.lb-owner-network .platform-page{padding:14px}}
