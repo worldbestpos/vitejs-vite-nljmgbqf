@@ -391,11 +391,21 @@ export default function ProductManager({
     try {
       const skuKeys = valid.map(r => r.sku).filter(Boolean);
       const barcodeKeys = valid.map(r => r.barcode).filter(Boolean);
+      // Clear unused legacy deleted rows first, so their identifiers are available again.
+      for (const row of valid) {
+        if (!row.sku && !row.barcode) continue;
+        const { error: cleanupError } = await supabase.rpc('pos_owner_cleanup_inactive_product_identifier', {
+          p_company_id: companyId,
+          p_sku: row.sku || null,
+          p_barcode: row.barcode || null,
+        });
+        if (cleanupError) throw cleanupError;
+      }
       let existing: any[] = [];
       if (skuKeys.length || barcodeKeys.length) {
         const [bySku, byBarcode] = await Promise.all([
-          skuKeys.length ? supabase.from('products').select('sku,barcode').eq('company_id', companyId).in('sku', skuKeys) : Promise.resolve({data:[],error:null}),
-          barcodeKeys.length ? supabase.from('products').select('sku,barcode').eq('company_id', companyId).in('barcode', barcodeKeys) : Promise.resolve({data:[],error:null}),
+          skuKeys.length ? supabase.from('products').select('sku,barcode').eq('company_id', companyId).eq('is_active', true).in('sku', skuKeys) : Promise.resolve({data:[],error:null}),
+          barcodeKeys.length ? supabase.from('products').select('sku,barcode').eq('company_id', companyId).eq('is_active', true).in('barcode', barcodeKeys) : Promise.resolve({data:[],error:null}),
         ]);
         if (bySku.error) throw bySku.error;
         if (byBarcode.error) throw byBarcode.error;
