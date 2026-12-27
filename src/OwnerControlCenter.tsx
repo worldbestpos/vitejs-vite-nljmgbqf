@@ -211,7 +211,7 @@ export function OwnerNotificationBell({companyId,ownerId}:{companyId:string;owne
  async function readAll(){await supabase.from('owner_notifications').update({is_read:true}).eq('company_id',companyId).eq('user_id',ownerId).eq('is_read',false);setItems(v=>v.map(n=>({...n,is_read:true})));}
  async function enableDeviceAlerts(){if(typeof Notification==='undefined'){setPermissionState('unsupported');return;}const permission=await Notification.requestPermission();setPermissionState(permission);setDeviceAllowed(permission==='granted');if(permission==='granted'){await deviceNotice('Notifications enabled','LADYBUG Bags Store will show device alerts while the app is active.');}}
  return <div className="occ-bell-wrap">
-  <button className="occ-bell" aria-label="Notifications" title="Notifications" onClick={()=>setOpen(v=>!v)}><span aria-hidden="true">♧</span>{unread>0&&<i>{unread>9?'9+':unread}</i>}</button>
+  <button className="occ-bell" aria-label="Notifications" title="Notifications" onClick={()=>setOpen(v=>!v)}><span aria-hidden="true">🔔</span>{unread>0&&<i>{unread>9?'9+':unread}</i>}</button>
   {open&&<div className="occ-bell-pop">
    <div className="occ-panel-title"><strong>Business notifications</strong><button onClick={()=>void readAll()}>Mark read</button></div>
    <div className="occ-notification-settings">
