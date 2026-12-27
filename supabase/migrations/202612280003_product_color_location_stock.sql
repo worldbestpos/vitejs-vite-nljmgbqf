@@ -29,9 +29,11 @@ begin
   update public.product_color_options c
   set is_available = exists(select 1 from public.product_color_inventory i where i.color_option_id=v_color_id and i.quantity_on_hand>0)
   where c.id=v_color_id;
-  return coalesce(new,old);
+  if tg_op = 'DELETE' then return old; end if;
+  return new;
 end;
-$$;
+$;
+revoke all on function public.sync_product_color_available() from public, anon, authenticated;
 drop trigger if exists trg_sync_product_color_available on public.product_color_inventory;
 create trigger trg_sync_product_color_available
 after insert or update or delete on public.product_color_inventory
