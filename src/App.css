@@ -1637,3 +1637,19 @@
 .occ-bell-wrap{position:relative;display:flex;align-items:center}
 .occ-bell-pop{z-index:1000;max-height:min(70vh,620px);overflow:auto}
 @media(max-width:640px){.occ-bell-pop{position:fixed!important;top:72px!important;left:12px!important;right:12px!important;width:auto!important;max-height:calc(100vh - 90px)}.occ-notification-settings{align-items:flex-start;flex-direction:column}}
+
+
+/* Owner dashboard: live location and stock cards */
+.lb-location-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px;margin:14px 0 24px}
+.lb-location-card{min-width:0;padding:18px;border:1px solid var(--drg-border);border-radius:16px;background:var(--drg-surface);box-shadow:var(--drg-shadow);display:grid;gap:13px}
+.lb-location-top{display:flex;align-items:center;justify-content:space-between}
+.lb-location-icon{width:42px;height:42px;display:grid;place-items:center;border-radius:12px;background:rgba(21,148,91,.12);font-size:21px}
+.lb-location-type{font-size:10px;font-weight:900;letter-spacing:1.2px;color:#20bd75}
+.lb-location-card h3{font-size:17px;margin:0;overflow-wrap:anywhere}
+.lb-location-stats{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:12px 0;border-top:1px solid var(--drg-border);border-bottom:1px solid var(--drg-border)}
+.lb-location-stats div{display:grid;gap:4px}
+.lb-location-stats strong{font-size:23px;font-weight:900}
+.lb-location-stats small{font-size:11px;color:var(--drg-muted)}
+.lb-location-card>button{width:100%;border:1px solid rgba(21,148,91,.4);background:rgba(21,148,91,.1);color:var(--drg-text);padding:11px;border-radius:10px;font-weight:800;cursor:pointer}
+.lb-location-card>button:hover{background:#147d4d;color:#fff}
+.lb-location-empty{grid-column:1/-1;padding:22px;border:1px dashed var(--drg-border);border-radius:14px;color:var(--drg-muted);background:var(--drg-surface)}
