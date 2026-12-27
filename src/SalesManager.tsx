@@ -190,8 +190,8 @@ export default function SalesManager({ companyId, branchId, currency }: Props) {
 
           supabase.from('product_color_options').select('id,product_id,color_name,color_hex').eq('company_id', companyId),
           supabase.from('product_color_inventory').select('color_option_id,quantity_on_hand').eq('company_id', companyId).eq('location_type', 'branch').eq('branch_id', branchId),
-          supabase.from('warehouse_inventory').select('product_id,quantity_on_hand').eq('company_id',companyId).in('warehouse_id', (await supabase.from('warehouses').select('id').eq('company_id',companyId).eq('branch_id',branchId)).data?.map((w:any)=>w.id)||[]),
-          supabase.from('product_color_inventory').select('color_option_id,quantity_on_hand').eq('company_id',companyId).eq('location_type','warehouse').in('warehouse_id',(await supabase.from('warehouses').select('id').eq('company_id',companyId).eq('branch_id',branchId)).data?.map((w:any)=>w.id)||[]),
+          supabase.from('warehouse_inventory').select('product_id,quantity_on_hand').eq('company_id',companyId),
+          supabase.from('product_color_inventory').select('color_option_id,quantity_on_hand').eq('company_id',companyId).eq('location_type','warehouse'),
         ]);
 
       if (productResult.error) throw productResult.error;
