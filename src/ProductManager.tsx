@@ -268,16 +268,20 @@ export default function ProductManager({
 
       let savedColorRows: { id: string; color_name: string }[] = [];
       if (validColors.length) {
-        const colorSave = await supabase.from('product_color_options').upsert(validColors.map((color) => ({
-          ...(color.id ? { id: color.id } : {}),
-          company_id: companyId,
-          product_id: savedProductId,
-          color_name: color.color_name.trim(),
-          color_hex: color.color_hex || inferColorHex(color.color_name),
-          is_available: color.is_available,
-        })), { onConflict: 'product_id,color_name' }).select('id,color_name');
-        if (colorSave.error) throw new Error('Product saved, but colour options could not be saved: ' + colorSave.error.message);
-        savedColorRows = (colorSave.data || []) as { id: string; color_name: string }[];
+        for (const color of validColors) {
+          const colorPayload = {
+            company_id: companyId,
+            product_id: savedProductId,
+            color_name: color.color_name.trim(),
+            color_hex: color.color_hex || inferColorHex(color.color_name),
+            is_available: color.is_available,
+          };
+          const colorSave = color.id
+            ? await supabase.from('product_color_options').update(colorPayload).eq('id', color.id).eq('product_id', savedProductId).select('id,color_name').single()
+            : await supabase.from('product_color_options').upsert(colorPayload, { onConflict: 'product_id,color_name' }).select('id,color_name').single();
+          if (colorSave.error) throw new Error('Product saved, but colour "' + color.color_name + '" could not be saved: ' + colorSave.error.message);
+          if (colorSave.data) savedColorRows.push(colorSave.data as { id: string; color_name: string });
+        }
       }
 
       // Attach returned database IDs directly to the editor rows. Stock saving no longer
